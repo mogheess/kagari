@@ -23,7 +23,6 @@ import {
   Gesture,
   GestureDetector,
   type GestureUpdateEvent,
-  type LongPressGestureHandlerEventPayload,
   type PanGestureHandlerEventPayload,
   type PinchGestureHandlerEventPayload,
   type TapGestureHandlerEventPayload,
@@ -918,19 +917,20 @@ export function ReaderScreen() {
    * with the zoom already undone, so in the strip it's the scroll offset plus
    * y. Paged modes show one item: the offset over the page size.
    */
-  const pageAt = useCallback((y: number): string => {
-    const { width: w, height: h, paged: pagedNow, horizontal: sideways } = zoomGeometry.current;
-    const order = itemsRef.current;
-    let index = -1;
-    if (pagedNow) {
-      index = Math.round(scrollOffset.current / (sideways ? w : h));
-    } else {
-      const at = scrollOffset.current + y;
-      while (index + 1 < order.length && offsetOf.current(index + 1) <= at) index++;
-    }
-    const item = order[index];
-    return item?.kind === 'page' ? item.key : '';
-  }, []);
+  // Unused since long-press gesture was removed
+  // const pageAt = useCallback((y: number): string => {
+  //   const { width: w, height: h, paged: pagedNow, horizontal: sideways } = zoomGeometry.current;
+  //   const order = itemsRef.current;
+  //   let index = -1;
+  //   if (pagedNow) {
+  //     index = Math.round(scrollOffset.current / (sideways ? w : h));
+  //   } else {
+  //     const at = scrollOffset.current + y;
+  //     while (index + 1 < order.length && offsetOf.current(index + 1) <= at) index++;
+  //   }
+  //   const item = order[index];
+  //   return item?.kind === 'page' ? item.key : '';
+  // }, []);
 
   /** Largest translation that keeps the scaled page covering the screen. */
   const zoomBounds = useCallback((s: number) => {
