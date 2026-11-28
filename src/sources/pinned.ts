@@ -15,6 +15,8 @@ let pinned: string[] = [];
 let hydrated = false;
 const pinnedBeforeHydrate = new Set<string>();
 const unpinnedBeforeHydrate = new Set<string>();
+/** A bulk selection made before the stored set loaded wins outright. */
+let replacedBeforeHydrate: string[] | null = null;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -27,7 +29,9 @@ function persist(): void {
 
 async function hydrate(): Promise<void> {
   const stored = await store.load();
-  if (stored && Array.isArray(stored)) {
+  if (replacedBeforeHydrate) {
+    pinned = replacedBeforeHydrate;
+  } else if (stored && Array.isArray(stored)) {
     const set = new Set(stored);
     // Reconcile with toggles made before the stored copy arrived.
     for (const id of unpinnedBeforeHydrate) set.delete(id);
@@ -62,6 +66,18 @@ export function togglePinned(sourceId: string): boolean {
   emit();
   persist();
   return !exists;
+}
+
+/** Replaces the pinned set (bulk select/clear). */
+export function setPinnedSources(sourceIds: string[]): void {
+  pinned = [...new Set(sourceIds)];
+  if (!hydrated) {
+    replacedBeforeHydrate = pinned;
+    pinnedBeforeHydrate.clear();
+    unpinnedBeforeHydrate.clear();
+  }
+  emit();
+  persist();
 }
 
 function subscribe(cb: () => void): () => void {
