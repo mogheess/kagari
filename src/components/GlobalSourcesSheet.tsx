@@ -9,7 +9,7 @@ import { compareLanguages, langLabel } from '../utils/lang';
 import { LanguageFilterRow } from './LanguageFilterRow';
 import { useEnabledLanguages, filterByLanguages } from '../sources/languageFilter';
 import { usePreferredLanguages } from '../sources/languageOrder';
-import { usePinnedSources, togglePinned } from '../sources/pinned';
+import { usePinnedSources, togglePinned, setPinnedSources } from '../sources/pinned';
 import type { SourceDto } from '../engine/types';
 import { BottomSheet } from './BottomSheet';
 
@@ -43,9 +43,21 @@ export function GlobalSourcesSheet({ visible, sources, onClose }: GlobalSourcesS
   const preferred = usePreferredLanguages();
 
   const pinnedCount = pinned.length;
+  const byLang = useMemo(
+    () => filterByLanguages(sources, enabledLangs),
+    [sources, enabledLangs],
+  );
+  const langIds = useMemo(() => byLang.map(s => s.id), [byLang]);
+  const allSelected = langIds.length > 0 && langIds.every(id => pinned.includes(id));
+
+  const toggleAll = () => {
+    const ids = new Set(langIds);
+    setPinnedSources(
+      allSelected ? pinned.filter(id => !ids.has(id)) : [...pinned, ...langIds],
+    );
+  };
 
   const rows = useMemo<Row[]>(() => {
-    const byLang = filterByLanguages(sources, enabledLangs);
     const q = query.trim().toLowerCase();
     const filtered = q
       ? byLang.filter(
@@ -77,7 +89,7 @@ export function GlobalSourcesSheet({ visible, sources, onClose }: GlobalSourcesS
       for (const s of list) out.push({ kind: 'source', key: s.id, source: s });
     }
     return out;
-  }, [sources, query, enabledLangs, preferred]);
+  }, [byLang, query, preferred]);
 
   return (
     <BottomSheet
@@ -115,6 +127,28 @@ export function GlobalSourcesSheet({ visible, sources, onClose }: GlobalSourcesS
       </View>
 
       <LanguageFilterRow sources={sources} />
+
+      {byLang.length > 0 ? (
+        <View style={styles.bulkRow}>
+          <Text style={[styles.bulkText, { color: theme.colors.textMuted }]}>
+            {allSelected
+              ? 'All filtered sources selected'
+              : `${byLang.length} sources in filtered languages`}
+          </Text>
+          <Pressable
+            onPress={toggleAll}
+            hitSlop={6}
+            style={[
+              styles.bulkButton,
+              { backgroundColor: theme.colors.surface, borderColor: theme.colors.border },
+            ]}
+          >
+            <Text style={[styles.bulkText, styles.bulkActionText, { color: theme.colors.accent }]}>
+              {allSelected ? 'Clear all' : 'Select all'}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       <FlatList
         data={rows}
@@ -218,6 +252,27 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     padding: 0,
+  },
+  bulkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 6,
+  },
+  bulkText: {
+    fontSize: 12.5,
+  },
+  bulkActionText: {
+    fontWeight: '700',
+  },
+  bulkButton: {
+    paddingHorizontal: 12,
+    height: 30,
+    borderRadius: 9,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   groupLabel: {
     fontSize: 11,
