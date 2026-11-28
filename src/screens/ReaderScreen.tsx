@@ -505,6 +505,16 @@ export function ReaderScreen() {
   const menuItem = items.find(i => i.key === menuPage);
   const menuChapter = menuItem?.kind === 'page' ? menuItem.chapter : activeChapter;
 
+  // The menu shows the page it acts on. The reader already keeps every image
+  // it resolved, so the preview is normally free; if the page is still loading
+  // the sheet shows a spinner and fills in as soon as it lands.
+  const menuPageKey =
+    menuItem?.kind === 'page'
+      ? pageShapeKey(params.sourceId, menuItem.chapter.url, menuItem.page.index)
+      : '';
+  useResolvedImagesTick(menuOpen);
+  const menuPreviewImage = menuOpen && menuPageKey ? resolvedImages.get(menuPageKey) : undefined;
+
   const onDownloadChapter = useCallback(() => {
     setMenuOpen(false);
     const manga: MangaDto = {
@@ -1301,6 +1311,10 @@ export function ReaderScreen() {
       <ReaderMenuSheet
         visible={menuOpen}
         downloadStatus={getDownloadEntry(params.sourceId, menuChapter.url)?.status}
+        previewUri={menuPreviewImage ? previewUriFor(menuPreviewImage) : null}
+        pageNumber={menuItem?.kind === 'page' ? menuItem.pageIndex + 1 : 0}
+        pageCount={menuItem?.kind === 'page' ? menuItem.pageCount : 0}
+        chapterName={menuChapter.name}
         onReload={onReloadPage}
         onSave={onSavePage}
         onShare={onSharePage}
@@ -1470,6 +1484,8 @@ async function measurePage(
  */
 const resolvedImages = new Map<string, ImageFileDto>();
 const MAX_RESOLVED_IMAGES = 300;
+/** Told when a page resolves, so the open page menu can pick its preview up. */
+const resolvedListeners = new Set<() => void>();
 
 function rememberImage(key: string, image: ImageFileDto) {
   resolvedImages.delete(key);
@@ -1478,6 +1494,24 @@ function rememberImage(key: string, image: ImageFileDto) {
     const oldest = resolvedImages.keys().next().value;
     if (oldest !== undefined) resolvedImages.delete(oldest);
   }
+  resolvedListeners.forEach(listener => listener());
+}
+
+/**
+ * Re-renders the reader as pages resolve, but only while something is watching
+ * (the page menu). Rendering the whole screen on every page load would be a
+ * cost the reader's gestures can't afford.
+ */
+function useResolvedImagesTick(active: boolean): void {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const listener = () => setTick(tick => tick + 1);
+    resolvedListeners.add(listener);
+    return () => {
+      resolvedListeners.delete(listener);
+    };
+  }, [active]);
 }
 
 /**
@@ -1709,6 +1743,15 @@ function sortTiles(image: ImageFileDto): ImageTileDto[] {
   return [...(image.tiles ?? [])].sort((a, b) => a.index - b.index);
 }
 
+/**
+ * What the menu's thumbnail draws. Sliced pages (very tall webtoon strips) use
+ * their first tile: the whole file is what the reader splits precisely because
+ * it can't be decoded in one piece at full size.
+ */
+function previewUriFor(image: ImageFileDto): string {
+  return sortTiles(image)[0]?.uri ?? image.uri;
+}
+
 function ReaderSettingsSheet({
   visible,
   mode,
@@ -1814,6 +1857,10 @@ function ReaderSettingsSheet({
 function ReaderMenuSheet({
   visible,
   downloadStatus,
+  previewUri,
+  pageNumber,
+  pageCount,
+  chapterName,
   onReload,
   onSave,
   onShare,
@@ -1822,6 +1869,11 @@ function ReaderMenuSheet({
 }: {
   visible: boolean;
   downloadStatus?: DownloadStatus;
+  previewUri: string | null;
+  /** 1-based, 0 when the menu's item isn't a page. */
+  pageNumber: number;
+  pageCount: number;
+  chapterName: string;
   onReload: () => void;
   onSave: () => void;
   onShare: () => void;
@@ -1897,6 +1949,33 @@ function ReaderMenuSheet({
       <Text style={[theme.typography.heading, { color: theme.colors.text, marginBottom: 6 }]}>
         Page options
       </Text>
+      {pageNumber > 0 ? (
+        <View
+          style={[
+            styles.menuPreview,
+            { backgroundColor: theme.colors.surface, borderColor: theme.colors.border },
+          ]}
+        >
+          <View style={styles.menuPreviewThumb}>
+            {previewUri ? (
+              <Image source={{ uri: previewUri }} style={styles.menuPreviewImage} resizeMode="cover" />
+            ) : (
+              <ActivityIndicator size="small" color={theme.colors.textMuted} />
+            )}
+          </View>
+          <View style={styles.menuPreviewBody}>
+            <Text style={[theme.typography.bodyStrong, { color: theme.colors.text }]}>
+              {pageCount > 0 ? `Page ${pageNumber} of ${pageCount}` : `Page ${pageNumber}`}
+            </Text>
+            <Text
+              numberOfLines={2}
+              style={[styles.menuPreviewChapter, { color: theme.colors.textMuted }]}
+            >
+              {chapterName}
+            </Text>
+          </View>
+        </View>
+      ) : null}
       {items.map(item => (
         <Pressable
           key={item.key}
@@ -2135,5 +2214,34 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 8,
     borderRadius: 10,
+  },
+  menuPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 10,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    marginBottom: 8,
+  },
+  menuPreviewThumb: {
+    width: 54,
+    height: 72,
+    borderRadius: 8,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#0a0a0a',
+  },
+  menuPreviewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  menuPreviewBody: {
+    flex: 1,
+  },
+  menuPreviewChapter: {
+    fontSize: 12.5,
+    marginTop: 3,
   },
 });
