@@ -117,9 +117,11 @@ export function useReaderMode(sourceId: string, mangaUrl: string): ReaderMode {
 export interface ReaderToggles {
   /** Hold the screen awake while the reader is open. */
   keepScreenOn: boolean;
+  /** Holding a page opens its menu. Off for readers who rest a thumb on the screen. */
+  holdForMenu: boolean;
 }
 
-const DEFAULT_TOGGLES: ReaderToggles = { keepScreenOn: false };
+const DEFAULT_TOGGLES: ReaderToggles = { keepScreenOn: false, holdForMenu: true };
 
 const togglesStore = makePersistence<ReaderToggles>('@kagari/readerToggles/v1');
 
