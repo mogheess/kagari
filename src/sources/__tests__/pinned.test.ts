@@ -25,4 +25,20 @@ describe('bulk pinning', () => {
     expect(isPinned('c')).toBe(true);
     expect(isPinned('d')).toBe(true);
   });
+
+  test('a toggle after a bulk selection, still before hydration, is kept', async () => {
+    jest.resetModules();
+    const fresh = require('../pinned') as typeof import('../pinned');
+    fresh.setPinnedSources(['a', 'b']);
+    fresh.togglePinned('a');
+    fresh.togglePinned('c');
+    mockRelease(JSON.stringify(['z']));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(fresh.isPinned('a')).toBe(false);
+    expect(fresh.isPinned('b')).toBe(true);
+    expect(fresh.isPinned('c')).toBe(true);
+    expect(fresh.isPinned('z')).toBe(false);
+  });
 });
