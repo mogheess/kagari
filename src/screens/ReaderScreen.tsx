@@ -35,6 +35,7 @@ import { recordProgress, recordRead } from '../library/history';
 import { recordChapterProgress, setChaptersRead } from '../library/chapterProgress';
 import {
   buildReaderItems,
+  adjacentPageKey,
   indexOfPage,
   insertChapter,
   MAX_LOADED_CHAPTERS,
@@ -81,6 +82,8 @@ function notify(message: string): void {
 
 // Zoom tuning: a sane max pinch scale and a fixed double-tap step.
 const MAX_SCALE = 4;
+// Long enough that a thumb resting between scrolls doesn't open the page menu.
+const HOLD_FOR_MENU_MS = 700;
 const DOUBLE_TAP_SCALE = 2.5;
 /** How long a double-tap or release eases into place. */
 const ZOOM_EASE_MS = 220;
@@ -226,6 +229,7 @@ export function ReaderScreen() {
 
   const downloadsHydrated = useDownloadsHydrated();
   const toggles = useReaderToggles();
+  const holdForMenu = toggles.holdForMenu;
 
 
   // Hold the screen awake while reading. Always cleared on unmount, including
@@ -515,6 +519,11 @@ export function ReaderScreen() {
       : '';
   useResolvedImagesTick(menuOpen);
   const menuPreviewImage = menuOpen && menuPageKey ? resolvedImages.get(menuPageKey) : undefined;
+  // The top bar opens the menu on whichever page counts as current, which in
+  // the strip can be a neighbour of the one meant. These move the menu's
+  // target without scrolling the reader.
+  const menuPrevPage = adjacentPageKey(items, menuPage, -1);
+  const menuNextPage = adjacentPageKey(items, menuPage, 1);
 
   const onDownloadChapter = useCallback(() => {
     setMenuOpen(false);
@@ -1103,17 +1112,22 @@ export function ReaderScreen() {
       .maxDistance(12)
       .onEnd(onSingleTap);
 
-    const longPress = Gesture.LongPress().runOnJS(true).minDuration(500).onStart(onLongPress);
+    const longPress = Gesture.LongPress()
+      .runOnJS(true)
+      .minDuration(HOLD_FOR_MENU_MS)
+      .onStart(onLongPress);
 
     // Pinch + pan run together; the tap family stays in its own Exclusive so the
     // single/double-tap disambiguation survives.
     return Gesture.Race(
       Gesture.Simultaneous(pinch, pan),
-      Gesture.Exclusive(doubleTap, singleTap, longPress),
+      holdForMenu
+        ? Gesture.Exclusive(doubleTap, singleTap, longPress)
+        : Gesture.Exclusive(doubleTap, singleTap),
     );
   }, [
     zoomed, paged, onPinchStart, onPinchUpdate, onPinchEnd, onPanStart, onPanUpdate, onPanEnd,
-    onDoubleTap, onSingleTap, onLongPress,
+    onDoubleTap, onSingleTap, onLongPress, holdForMenu,
   ]);
 
   return (
@@ -1315,6 +1329,8 @@ export function ReaderScreen() {
         mode={mode}
         keepScreenOn={toggles.keepScreenOn}
         onToggleKeepScreenOn={() => setReaderToggle('keepScreenOn', !toggles.keepScreenOn)}
+        holdForMenu={holdForMenu}
+        onToggleHoldForMenu={() => setReaderToggle('holdForMenu', !holdForMenu)}
         onSelect={m => {
           setReaderMode(m, params.sourceId, params.mangaUrl);
           setSettingsOpen(false);
@@ -1329,6 +1345,8 @@ export function ReaderScreen() {
         pageNumber={menuItem?.kind === 'page' ? menuItem.pageIndex + 1 : 0}
         pageCount={menuItem?.kind === 'page' ? menuItem.pageCount : 0}
         chapterName={menuChapter.name}
+        onPrevPage={menuPrevPage ? () => setMenuPage(menuPrevPage) : undefined}
+        onNextPage={menuNextPage ? () => setMenuPage(menuNextPage) : undefined}
         onReload={onReloadPage}
         onSave={onSavePage}
         onShare={onSharePage}
@@ -1771,6 +1789,8 @@ function ReaderSettingsSheet({
   mode,
   keepScreenOn,
   onToggleKeepScreenOn,
+  holdForMenu,
+  onToggleHoldForMenu,
   onSelect,
   onClose,
 }: {
@@ -1778,6 +1798,8 @@ function ReaderSettingsSheet({
   mode: ReaderMode;
   keepScreenOn: boolean;
   onToggleKeepScreenOn: () => void;
+  holdForMenu: boolean;
+  onToggleHoldForMenu: () => void;
   onSelect: (m: ReaderMode) => void;
   onClose: () => void;
 }) {
@@ -1829,42 +1851,64 @@ function ReaderSettingsSheet({
       >
         Behaviour
       </Text>
-      <Pressable
-        onPress={onToggleKeepScreenOn}
-        style={({ pressed }) => [
-          styles.modeRow,
-          { backgroundColor: pressed ? theme.colors.surface : 'transparent' },
+      <ToggleRow
+        label="Keep screen on"
+        hint="Stop the display sleeping while the reader is open"
+        value={keepScreenOn}
+        onToggle={onToggleKeepScreenOn}
+      />
+      <ToggleRow
+        label="Hold page for menu"
+        hint="Off: open the page menu from the top bar instead"
+        value={holdForMenu}
+        onToggle={onToggleHoldForMenu}
+      />
+    </BottomSheet>
+  );
+}
+
+function ToggleRow({
+  label,
+  hint,
+  value,
+  onToggle,
+}: {
+  label: string;
+  hint: string;
+  value: boolean;
+  onToggle: () => void;
+}) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      onPress={onToggle}
+      style={({ pressed }) => [
+        styles.modeRow,
+        { backgroundColor: pressed ? theme.colors.surface : 'transparent' },
+      ]}
+    >
+      <View style={styles.toggleBody}>
+        <Text style={[theme.typography.bodyStrong, { color: theme.colors.text }]}>{label}</Text>
+        <Text style={[styles.toggleHint, { color: theme.colors.textMuted }]}>{hint}</Text>
+      </View>
+      <View
+        style={[
+          styles.toggle,
+          value ? styles.toggleOn : styles.toggleOff,
+          {
+            backgroundColor: value ? theme.colors.accent : theme.colors.surface,
+            borderColor: value ? theme.colors.accent : theme.colors.border,
+          },
         ]}
       >
-        <View style={{ flex: 1 }}>
-          <Text style={[theme.typography.bodyStrong, { color: theme.colors.text }]}>
-            Keep screen on
-          </Text>
-          <Text style={{ color: theme.colors.textMuted, fontSize: 12.5, marginTop: 2 }}>
-            Stop the display sleeping while the reader is open
-          </Text>
-        </View>
         <View
           style={[
-            styles.toggle,
-            {
-              backgroundColor: keepScreenOn ? theme.colors.accent : theme.colors.surface,
-              borderColor: keepScreenOn ? theme.colors.accent : theme.colors.border,
-            },
+            styles.toggleKnob,
+            { backgroundColor: value ? theme.colors.onAccent : theme.colors.textFaint },
           ]}
-        >
-          <View
-            style={[
-              styles.toggleKnob,
-              {
-                backgroundColor: keepScreenOn ? theme.colors.onAccent : theme.colors.textFaint,
-                alignSelf: keepScreenOn ? 'flex-end' : 'flex-start',
-              },
-            ]}
-          />
-        </View>
-      </Pressable>
-    </BottomSheet>
+        />
+      </View>
+    </Pressable>
   );
 }
 
@@ -1875,6 +1919,8 @@ function ReaderMenuSheet({
   pageNumber,
   pageCount,
   chapterName,
+  onPrevPage,
+  onNextPage,
   onReload,
   onSave,
   onShare,
@@ -1888,6 +1934,9 @@ function ReaderMenuSheet({
   pageNumber: number;
   pageCount: number;
   chapterName: string;
+  /** Absent when there is no loaded page that way. */
+  onPrevPage?: () => void;
+  onNextPage?: () => void;
   onReload: () => void;
   onSave: () => void;
   onShare: () => void;
@@ -1988,6 +2037,32 @@ function ReaderMenuSheet({
               {chapterName}
             </Text>
           </View>
+          <Pressable
+            onPress={onPrevPage}
+            disabled={!onPrevPage}
+            hitSlop={6}
+            accessibilityLabel="Previous page"
+            style={[
+              styles.menuPreviewStep,
+              { borderColor: theme.colors.border },
+              !onPrevPage && styles.menuPreviewStepOff,
+            ]}
+          >
+            <Icon name="back" size={18} color={theme.colors.text} />
+          </Pressable>
+          <Pressable
+            onPress={onNextPage}
+            disabled={!onNextPage}
+            hitSlop={6}
+            accessibilityLabel="Next page"
+            style={[
+              styles.menuPreviewStep,
+              { borderColor: theme.colors.border },
+              !onNextPage && styles.menuPreviewStepOff,
+            ]}
+          >
+            <Icon name="arrowRight" size={18} color={theme.colors.text} />
+          </Pressable>
         </View>
       ) : null}
       {items.map(item => (
@@ -2250,6 +2325,30 @@ const styles = StyleSheet.create({
   menuPreviewImage: {
     width: '100%',
     height: '100%',
+  },
+  menuPreviewStep: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuPreviewStepOff: {
+    opacity: 0.3,
+  },
+  toggleBody: {
+    flex: 1,
+  },
+  toggleHint: {
+    fontSize: 12.5,
+    marginTop: 2,
+  },
+  toggleOn: {
+    alignItems: 'flex-end',
+  },
+  toggleOff: {
+    alignItems: 'flex-start',
   },
   menuPreviewBody: {
     flex: 1,
