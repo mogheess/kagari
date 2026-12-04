@@ -23,6 +23,7 @@ import {
   Gesture,
   GestureDetector,
   type GestureUpdateEvent,
+  type LongPressGestureHandlerEventPayload,
   type PanGestureHandlerEventPayload,
   type PinchGestureHandlerEventPayload,
   type TapGestureHandlerEventPayload,
@@ -927,20 +928,19 @@ export function ReaderScreen() {
    * with the zoom already undone, so in the strip it's the scroll offset plus
    * y. Paged modes show one item: the offset over the page size.
    */
-  // Unused since long-press gesture was removed
-  // const pageAt = useCallback((y: number): string => {
-  //   const { width: w, height: h, paged: pagedNow, horizontal: sideways } = zoomGeometry.current;
-  //   const order = itemsRef.current;
-  //   let index = -1;
-  //   if (pagedNow) {
-  //     index = Math.round(scrollOffset.current / (sideways ? w : h));
-  //   } else {
-  //     const at = scrollOffset.current + y;
-  //     while (index + 1 < order.length && offsetOf.current(index + 1) <= at) index++;
-  //   }
-  //   const item = order[index];
-  //   return item?.kind === 'page' ? item.key : '';
-  // }, []);
+  const pageAt = useCallback((y: number): string => {
+    const { width: w, height: h, paged: pagedNow, horizontal: sideways } = zoomGeometry.current;
+    const order = itemsRef.current;
+    let index = -1;
+    if (pagedNow) {
+      index = Math.round(scrollOffset.current / (sideways ? w : h));
+    } else {
+      const at = scrollOffset.current + y;
+      while (index + 1 < order.length && offsetOf.current(index + 1) <= at) index++;
+    }
+    const item = order[index];
+    return item?.kind === 'page' ? item.key : '';
+  }, []);
 
   /** Largest translation that keeps the scaled page covering the screen. */
   const zoomBounds = useCallback((s: number) => {
@@ -1044,6 +1044,18 @@ export function ReaderScreen() {
     [setZoom, zoomBounds, markZoomed],
   );
   const onSingleTap = useCallback(() => toggleChrome(), [toggleChrome]);
+  // Opens the page menu for the page under the finger. It used to reload a
+  // page straight away: a finger resting on the screen blanked a page, and in
+  // the strip it was whichever page counted as current, often a neighbour.
+  const onLongPress = useCallback(
+    (e: GestureStateChangeEvent<LongPressGestureHandlerEventPayload>) => {
+      const key = pageAt(e.y);
+      if (!key) return;
+      setMenuPage(key);
+      setMenuOpen(true);
+    },
+    [pageAt],
+  );
 
   // The list's own scrolling, as a gesture that pinch and pan may take over. A
   // plain scroll view that starts dragging makes Gesture Handler cancel every
@@ -1091,15 +1103,17 @@ export function ReaderScreen() {
       .maxDistance(12)
       .onEnd(onSingleTap);
 
+    const longPress = Gesture.LongPress().runOnJS(true).minDuration(500).onStart(onLongPress);
+
     // Pinch + pan run together; the tap family stays in its own Exclusive so the
     // single/double-tap disambiguation survives.
     return Gesture.Race(
       Gesture.Simultaneous(pinch, pan),
-      Gesture.Exclusive(doubleTap, singleTap),
+      Gesture.Exclusive(doubleTap, singleTap, longPress),
     );
   }, [
     zoomed, paged, onPinchStart, onPinchUpdate, onPinchEnd, onPanStart, onPanUpdate, onPanEnd,
-    onDoubleTap, onSingleTap,
+    onDoubleTap, onSingleTap, onLongPress,
   ]);
 
   return (
