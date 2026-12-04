@@ -346,7 +346,8 @@ When you add a new persisted store, follow the favorites pattern (in-memory stat
   - **Global** mode: fans the query out to the user's **pinned sources**
     (`src/sources/pinned.ts`, persisted) and renders one horizontal rail per
     source, each loading independently (tap a rail header to jump into that
-    source). Pinned set is chosen via `GlobalSourcesSheet`. Like Mihon, global
+    source). Pinned set is chosen via `GlobalSourcesSheet`, which can
+    select or clear every source in the enabled languages at once. Like Mihon, global
     search is curated (pinned) rather than literally all installed sources to
     avoid hammering every source.
 - **Library**: grid of favorites with **category filter chips** (All / each
@@ -395,6 +396,8 @@ When you add a new persisted store, follow the favorites pattern (in-memory stat
   coordinates, zoom already undone; paged modes, the offset over the page
   size, so a transition screen gets no menu). It used to reload straight away, so a resting
   finger blanked a page, and it reloaded the current page, often a neighbour.
+  The menu leads with a thumbnail of the page it acts on (first tile of a
+  sliced page), taken from the reader's resolved-image map.
   Reload passes `forceRefresh` to
   `EngineFacade.fetchImage`, which busts the disk cache and re-downloads.
   Freshly-downloaded files that don't decode are rejected (not cached) so a
