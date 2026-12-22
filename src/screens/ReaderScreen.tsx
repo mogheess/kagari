@@ -521,7 +521,8 @@ export function ReaderScreen() {
   const menuPreviewImage = menuOpen && menuPageKey ? resolvedImages.get(menuPageKey) : undefined;
   // The top bar opens the menu on whichever page counts as current, which in
   // the strip can be a neighbour of the one meant. These move the menu's
-  // target without scrolling the reader.
+  // target; the reader follows it (see selectMenuPage) so pages outside the
+  // list's render window are mounted and loaded.
   const menuPrevPage = adjacentPageKey(items, menuPage, -1);
   const menuNextPage = adjacentPageKey(items, menuPage, 1);
 
@@ -693,6 +694,25 @@ export function ReaderScreen() {
       scrollToKey(items[target].key, false);
     },
     [total, items, activeUrl, scrollToKey],
+  );
+
+  /**
+   * Moves the menu's target and the reader to that page. Scrolling there makes
+   * the list mount the page, so its image loads even when it was outside the
+   * render window; stepping with the arrows otherwise stopped loading previews
+   * a few pages past the current one.
+   */
+  const selectMenuPage = useCallback(
+    (key: string) => {
+      if (!key) return;
+      setMenuPage(key);
+      const item = itemsRef.current.find(i => i.key === key);
+      if (item?.kind !== 'page') return;
+      setActiveUrl(item.chapter.url);
+      setActivePage(item.pageIndex);
+      scrollToKey(key, false);
+    },
+    [scrollToKey],
   );
 
   // Live scrub: paged modes jump per page (snappy); the webtoon strip commits on
@@ -1345,8 +1365,8 @@ export function ReaderScreen() {
         pageNumber={menuItem?.kind === 'page' ? menuItem.pageIndex + 1 : 0}
         pageCount={menuItem?.kind === 'page' ? menuItem.pageCount : 0}
         chapterName={menuChapter.name}
-        onPrevPage={menuPrevPage ? () => setMenuPage(menuPrevPage) : undefined}
-        onNextPage={menuNextPage ? () => setMenuPage(menuNextPage) : undefined}
+        onPrevPage={menuPrevPage ? () => selectMenuPage(menuPrevPage) : undefined}
+        onNextPage={menuNextPage ? () => selectMenuPage(menuNextPage) : undefined}
         onReload={onReloadPage}
         onSave={onSavePage}
         onShare={onSharePage}
