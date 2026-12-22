@@ -58,6 +58,41 @@ async function hydrate(): Promise<void> {
   persist();
 }
 
+/** Resolves once the persisted history has loaded. */
+export function whenHistoryHydrated(): Promise<void> {
+  if (hydrated) return Promise.resolve();
+  return new Promise(resolve => {
+    const check = () => {
+      if (!hydrated) return;
+      listeners.delete(check);
+      resolve();
+    };
+    listeners.add(check);
+  });
+}
+
+/** Re-points the title's last-read chapter after a source renames chapter ids. */
+export function remapHistoryChapter(
+  sourceId: string,
+  mangaUrl: string,
+  remaps: readonly { from: string; to: string; name?: string }[],
+): boolean {
+  const idx = history.findIndex(e => e.sourceId === sourceId && e.mangaUrl === mangaUrl);
+  if (idx === -1) return false;
+  const entry = history[idx];
+  const remap = remaps.find(r => r.from === entry.chapterUrl);
+  if (!remap) return false;
+  const updated: HistoryEntry = {
+    ...entry,
+    chapterUrl: remap.to,
+    chapterName: remap.name || entry.chapterName,
+  };
+  history = [updated, ...history.filter((_, i) => i !== idx)];
+  emit();
+  persist();
+  return true;
+}
+
 /**
  * Pull-to-refresh hook-in for the History tab. Once hydrated, the in-memory
  * store is the source of truth (nothing else writes this key); re-reading
