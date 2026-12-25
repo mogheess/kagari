@@ -53,6 +53,7 @@ import {
 } from '../reader/stripLayout';
 import {
   getDownloadEntry,
+  getDownloadedChapterUrl,
   useDownloadsHydrated,
   enqueueDownload,
   type DownloadStatus,
@@ -460,7 +461,11 @@ export function ReaderScreen() {
     if (item?.kind !== 'page') return null;
     try {
       const image = item.offline
-        ? await engine.fetchDownloadedImage(params.sourceId, item.chapter.url, item.page.index)
+        ? await engine.fetchDownloadedImage(
+            params.sourceId,
+            getDownloadedChapterUrl(params.sourceId, item.chapter.url),
+            item.page.index,
+          )
         : await engine.fetchImage(params.sourceId, item.page);
       return image.uri;
     } catch {
@@ -1478,7 +1483,11 @@ async function measurePage(
   const key = pageShapeKey(sourceId, chapterUrl, page.index);
   if (hasPageShape(key)) return;
   const image = offline
-    ? getEngine().fetchDownloadedImage(sourceId, chapterUrl, page.index)
+    ? getEngine().fetchDownloadedImage(
+        sourceId,
+        getDownloadedChapterUrl(sourceId, chapterUrl),
+        page.index,
+      )
     : getEngine().fetchImage(sourceId, page);
   const timeout = new Promise<null>(resolve => setTimeout(() => resolve(null), MEASURE_TIMEOUT_MS));
   try {
@@ -1613,7 +1622,11 @@ function ReaderPage({
     setLoadError(null);
 
     const request = downloaded
-      ? getEngine().fetchDownloadedImage(sourceId, chapterUrl, page.index)
+      ? getEngine().fetchDownloadedImage(
+          sourceId,
+          getDownloadedChapterUrl(sourceId, chapterUrl),
+          page.index,
+        )
       : enqueueNativeImageFetch(sourceId, page, reloadToken > 0);
     request
       .then(image => {
