@@ -89,8 +89,11 @@ async function hydrate(): Promise<void> {
   if (Array.isArray(f)) {
     // "Added to library" entries turned up hours after the add (on the next
     // scan) and said nothing the library doesn't, so they're gone.
-    feed = f.filter(u => (u as { kind?: string }).kind !== 'added');
-    if (feed.length !== f.length) feedStore.save(feed);
+    const kept = f.filter(u => (u as { kind?: string }).kind !== 'added');
+    // Feeds saved by older builds could be out of order; sort so the newest
+    // entry is always first (markUpdatesSeen relies on it too).
+    feed = sortFeed(kept);
+    if (feed.length !== f.length || feed.some((u, i) => u !== f[i])) feedStore.save(feed);
   }
   if (s && typeof s === 'object') snapshots = s;
   if (m && typeof m === 'object') meta = { lastChecked: m.lastChecked ?? 0, lastSeen: m.lastSeen ?? 0 };
@@ -169,12 +172,17 @@ function mergedSnapshot(prev: string[] | undefined, chapters: ChapterDto[]): str
     : current;
 }
 
+/** Newest first, so a merge can't leave an older entry above a newer one. */
+function sortFeed(entries: LibraryUpdate[]): LibraryUpdate[] {
+  return entries.slice().sort((a, b) => b.foundAt - a.foundAt);
+}
+
 /** Prepends freshly-found updates, de-duplicated by manga+chapter, capped. */
 function mergeFeed(found: LibraryUpdate[]): void {
   const seen = new Set(feed.map(detKey));
   const fresh = found.filter(u => !seen.has(detKey(u)));
   if (fresh.length === 0) return;
-  feed = [...fresh, ...feed].slice(0, MAX_FEED);
+  feed = sortFeed([...fresh, ...feed]).slice(0, MAX_FEED);
 }
 
 /**

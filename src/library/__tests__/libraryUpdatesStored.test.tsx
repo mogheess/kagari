@@ -11,7 +11,12 @@ jest.mock('@react-native-async-storage/async-storage', () => {
     foundAt,
     kind,
   });
-  const feed = [update('/m/2', 2, 'new'), update('/m/1', 1, 'added')];
+  const feed = [
+    update('/m/1', 1, 'new'),
+    update('/m/2', 2, 'new'),
+    update('/m/3', 3, 'added'),
+    update('/m/4', 4, 'new'),
+  ];
   return {
     getItem: jest.fn(async (key: string) =>
       key === '@kagari/libraryUpdates/v1' ? JSON.stringify(feed) : null,
@@ -31,7 +36,7 @@ import TestRenderer, { act } from 'react-test-renderer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLibraryUpdates, type LibraryUpdate } from '../libraryUpdates';
 
-test('"Added to library" entries stored by older versions are dropped', async () => {
+test('stored updates drop old "added" entries and load newest first', async () => {
   let feed: LibraryUpdate[] = [];
   function Probe() {
     feed = useLibraryUpdates();
@@ -43,11 +48,11 @@ test('"Added to library" entries stored by older versions are dropped', async ()
     for (let i = 0; i < 5; i += 1) await new Promise<void>(resolve => setImmediate(() => resolve()));
   });
 
-  expect(feed.map(u => u.latestChapterUrl)).toEqual(['/m/2']);
+  expect(feed.map(u => u.latestChapterUrl)).toEqual(['/m/4', '/m/2', '/m/1']);
   // Written back, so it's gone from storage too.
   const saved = (AsyncStorage.setItem as jest.Mock).mock.calls.filter(
     ([key]) => key === '@kagari/libraryUpdates/v1',
   );
   expect(saved.length).toBeGreaterThan(0);
-  expect(JSON.parse(saved[saved.length - 1][1])).toHaveLength(1);
+  expect(JSON.parse(saved[saved.length - 1][1])).toHaveLength(3);
 });
