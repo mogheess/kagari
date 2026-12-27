@@ -103,19 +103,32 @@ export function recordRead(manga: MangaDto, chapter: ChapterDto): void {
  * Updates page progress for the manga's current history entry. Throttle calls
  * from the reader; this no-ops if nothing changed or there's no entry yet (the
  * entry is created when the chapter is opened from the detail screen).
+ *
+ * `chapter` is the chapter the page belongs to. The reader runs on into the
+ * next chapter without opening it, so when it differs from the entry's, the
+ * entry moves to it; otherwise History showed the chapter first opened with
+ * a page from a later one.
  */
 export function recordProgress(
   sourceId: string,
   mangaUrl: string,
   page: number,
   pageCount: number,
+  chapter?: Pick<ChapterDto, 'url' | 'name'>,
 ): void {
   const idx = history.findIndex(e => e.sourceId === sourceId && e.mangaUrl === mangaUrl);
   if (idx === -1) return;
   const entry = history[idx];
-  const lastPage = Math.max(entry.lastPage ?? 0, page);
-  if (entry.lastPage === lastPage && entry.pageCount === pageCount) return;
-  const updated: HistoryEntry = { ...entry, lastPage, pageCount, readAt: Date.now() };
+  const moved = chapter !== undefined && chapter.url !== entry.chapterUrl;
+  const lastPage = moved ? page : Math.max(entry.lastPage ?? 0, page);
+  if (!moved && entry.lastPage === lastPage && entry.pageCount === pageCount) return;
+  const updated: HistoryEntry = {
+    ...entry,
+    ...(moved ? { chapterUrl: chapter.url, chapterName: chapter.name } : null),
+    lastPage,
+    pageCount,
+    readAt: Date.now(),
+  };
   history = [updated, ...history.filter((_, i) => i !== idx)];
   emit();
   persist();
