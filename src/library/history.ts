@@ -87,7 +87,9 @@ export function remapHistoryChapter(
     chapterUrl: remap.to,
     chapterName: remap.name || entry.chapterName,
   };
-  history = [updated, ...history.filter((_, i) => i !== idx)];
+  // Stays where it was: nothing was read, and History lists entries in this
+  // order under day headings, so moving it to the top put an old day first.
+  history = history.map((e, i) => (i === idx ? updated : e));
   emit();
   persist();
   return true;

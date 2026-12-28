@@ -26,6 +26,14 @@ jest.mock('@react-native-async-storage/async-storage', () => {
   const history = [
     {
       sourceId: 's',
+      mangaUrl: '/other',
+      title: 'Read later',
+      chapterUrl: '/other/1',
+      chapterName: 'Chapter 1',
+      readAt: 200,
+    },
+    {
+      sourceId: 's',
       mangaUrl: '/m',
       title: 'Title',
       chapterUrl: oldUrl,
@@ -56,6 +64,7 @@ const mockEngine = {
 };
 jest.mock('../../engine', () => ({ getEngine: () => mockEngine }));
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getDownloadEntry,
   getDownloadedChapterUrl,
@@ -165,6 +174,15 @@ describe('reconcileChapterUrls', () => {
       chapterUrl: '/chapter/new-1',
       chapterName: 'Chapter 1',
     });
+    // Nothing was read, so the entry keeps its place behind newer ones.
+    const saved = (AsyncStorage.setItem as jest.Mock).mock.calls.filter(
+      ([key]) => key === '@kagari/history/v1',
+    );
+    expect(saved.length).toBeGreaterThan(0);
+    const order = (JSON.parse(saved[saved.length - 1][1]) as { mangaUrl: string }[]).map(
+      e => e.mangaUrl,
+    );
+    expect(order).toEqual(['/other', '/m']);
   });
 
   test('is a no-op once the chapter URLs have been reconciled', async () => {
