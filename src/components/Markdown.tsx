@@ -82,7 +82,7 @@ function renderInline(
           <Text
             key={key}
             accessibilityRole="link"
-            style={[styles.link, { color: colors.accent }]}
+            style={{ color: colors.accent }}
             onPress={() => openLink(token.url)}
           >
             {renderInline(token.children, key, colors)}
@@ -95,7 +95,7 @@ function renderInline(
             <Text
               key={key}
               accessibilityRole="link"
-              style={[styles.link, { color: colors.accent }]}
+              style={{ color: colors.accent }}
               onPress={() => openLink(token.url)}
             >
               {label}
@@ -216,9 +216,6 @@ const styles = StyleSheet.create({
   },
   strike: {
     textDecorationLine: 'line-through',
-  },
-  link: {
-    textDecorationLine: 'underline',
   },
   inlineCode: {
     fontFamily: MONOSPACE,
