@@ -284,6 +284,13 @@ export function MangaDetailScreen() {
     [groupChapters, progressMap, params.sourceId],
   );
 
+  // Bulk downloads keep the order the chapters are shown in, so with "Oldest
+  // first" selected the queue starts from the oldest chapter.
+  const downloadOrder = useCallback(
+    (list: ChapterDto[]) => (sortAsc ? [...list].reverse() : list),
+    [sortAsc],
+  );
+
   const clearSelection = useCallback(() => {
     setSelected(new Set());
     setAnchor(null);
@@ -1059,11 +1066,11 @@ export function MangaDetailScreen() {
         unreadCount={unreadChapters.length}
         onAll={() => {
           setBulkSheet(false);
-          queueDownloads(groupChapters ?? [], 'chapters');
+          queueDownloads(downloadOrder(groupChapters ?? []), 'chapters');
         }}
         onUnread={() => {
           setBulkSheet(false);
-          queueDownloads(unreadChapters, 'unread chapters');
+          queueDownloads(downloadOrder(unreadChapters), 'unread chapters');
         }}
         onClose={() => setBulkSheet(false)}
       />
