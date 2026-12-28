@@ -10,10 +10,11 @@
  * them would break the compatibility this is for.
  */
 import { getEngine } from '../engine';
-import { loadChapters, peekManga } from '../engine/mangaCache';
+import { loadChapters, peekFormerChapters, peekManga } from '../engine/mangaCache';
 import { getFavorites } from './favorites';
 import { getCategoriesSnapshot } from './categories';
 import { getChapterProgressSnapshot, chapterKey } from './chapterProgress';
+import { reconcileChapterUrls } from './chapterReconcile';
 import { getHistoryEntry } from './history';
 
 export interface BackupExportResult {
@@ -162,9 +163,24 @@ async function refreshMissingChapterLists(): Promise<void> {
   );
 }
 
+/**
+ * A list can be fetched without its title page there to move the read marks to
+ * any new links: just above, or when the page was closed first. The backup
+ * looks marks up by the listed links, so it would leave those out.
+ */
+async function carryReadMarks(): Promise<void> {
+  for (const { sourceId, url } of getFavorites()) {
+    const { chapters } = peekManga(sourceId, url);
+    if (chapters && peekFormerChapters(sourceId, url).length > 0) {
+      await reconcileChapterUrls(sourceId, url, chapters);
+    }
+  }
+}
+
 /** Writes the backup and hands it to the system share sheet. */
 export async function exportMihonBackup(): Promise<BackupExportResult> {
   await refreshMissingChapterLists();
+  await carryReadMarks();
   const { fileName, request, mangaMissingChapters } = buildBackupRequest();
   const engine = getEngine();
   const result = await engine.exportMihonBackup(request, fileName);
