@@ -5,8 +5,12 @@
  * entries to the title's current chapter list by chapter identity (number and
  * name) and carry the local state over, so existing downloads stay readable
  * instead of making the user download everything again.
+ *
+ * Read flags hold nothing but the URL, so the chapter behind an old one comes
+ * from the list the title had before (`peekFormerChapters`).
  */
 import type { ChapterDto } from '../engine/types';
+import { peekFormerChapters, pruneFormerChapters } from '../engine/mangaCache';
 import { cleanScanlator } from '../utils/scanlator';
 import {
   chapterNumberFromName,
@@ -15,7 +19,12 @@ import {
   whenDownloadsHydrated,
   type DownloadEntry,
 } from './downloads';
-import { remapChapterProgress, whenChapterProgressHydrated } from './chapterProgress';
+import {
+  chapterKey,
+  getChapterProgressSnapshot,
+  remapChapterProgress,
+  whenChapterProgressHydrated,
+} from './chapterProgress';
 import {
   getHistoryEntry,
   remapHistoryChapter,
@@ -51,40 +60,39 @@ function numberFor(name: string, number?: number): number {
   return number != null && number >= 0 ? number : chapterNumberFromName(name);
 }
 
-function pickCandidate(ref: ChapterRef, chapters: readonly ChapterDto[]): ChapterDto | undefined {
+/** A listed chapter with what it's compared by, worked out once for all refs. */
+interface Candidate {
+  chapter: ChapterDto;
+  number: number;
+  name: string;
+  group: string;
+}
+
+function pickCandidate(ref: ChapterRef, candidates: readonly Candidate[]): ChapterDto | undefined {
   // Another group's copy of a chapter is a different chapter, even when it's
   // the only one left with that number. Groups only rule a chapter out when
   // both sides name one.
   const group = normalizeScanlator(ref.scanlator);
-  const sameGroupOrUnknown = (chapter: ChapterDto): boolean => {
-    const other = normalizeScanlator(chapter.scanlator);
-    return !group || !other || other === group;
-  };
-  const sameNumberOrUnknown = (chapter: ChapterDto): boolean => {
-    const n = chapterNumber(chapter);
-    return ref.number < 0 || n < 0 || n === ref.number;
-  };
+  const name = normalizeName(ref.name);
+  const sameGroupOrUnknown = (c: Candidate): boolean => !group || !c.group || c.group === group;
+  const sameNumberOrUnknown = (c: Candidate): boolean =>
+    ref.number < 0 || c.number < 0 || c.number === ref.number;
 
-  const byName = chapters.filter(
-    chapter =>
-      sameNumberOrUnknown(chapter) &&
-      normalizeName(chapter.name) === normalizeName(ref.name) &&
-      sameGroupOrUnknown(chapter),
+  const byName = candidates.filter(
+    c => sameNumberOrUnknown(c) && c.name === name && sameGroupOrUnknown(c),
   );
-  if (byName.length === 1) return byName[0];
+  if (byName.length === 1) return byName[0].chapter;
   if (byName.length > 1) {
-    const narrowed = byName.filter(c => normalizeScanlator(c.scanlator) === group);
-    if (narrowed.length === 1) return narrowed[0];
+    const narrowed = byName.filter(c => c.group === group);
+    if (narrowed.length === 1) return narrowed[0].chapter;
   }
 
   if (ref.number >= 0) {
-    const byNumber = chapters.filter(
-      chapter => chapterNumber(chapter) === ref.number && sameGroupOrUnknown(chapter),
-    );
-    if (byNumber.length === 1) return byNumber[0];
+    const byNumber = candidates.filter(c => c.number === ref.number && sameGroupOrUnknown(c));
+    if (byNumber.length === 1) return byNumber[0].chapter;
     if (byNumber.length > 1) {
-      const narrowed = byNumber.filter(c => normalizeScanlator(c.scanlator) === group);
-      if (narrowed.length === 1) return narrowed[0];
+      const narrowed = byNumber.filter(c => c.group === group);
+      if (narrowed.length === 1) return narrowed[0].chapter;
     }
   }
   return undefined;
@@ -93,29 +101,48 @@ function pickCandidate(ref: ChapterRef, chapters: readonly ChapterDto[]): Chapte
 /**
  * Matches stale local entries to current chapters. A chapter only matches by
  * name/number when there's exactly one plausible candidate; ambiguous matches
- * are skipped rather than misattributing a download or read state. Chapters in
- * `claimedUrls` still count as candidates: leaving them out made another
- * group's copy look like the only match once the right one was downloaded.
+ * are skipped rather than misattributing a download or read state.
+ */
+function matchStaleRefs(
+  refs: readonly ChapterRef[],
+  chapters: readonly ChapterDto[],
+): ChapterUrlRemap[] {
+  if (refs.length === 0) return [];
+  const liveUrls = new Set(chapters.map(c => c.url));
+  const candidates = chapters.map(chapter => ({
+    chapter,
+    number: chapterNumber(chapter),
+    name: normalizeName(chapter.name),
+    group: normalizeScanlator(chapter.scanlator),
+  }));
+  const remaps: ChapterUrlRemap[] = [];
+  const seen = new Set<string>();
+  for (const ref of refs) {
+    if (liveUrls.has(ref.url) || seen.has(ref.url)) continue;
+    seen.add(ref.url);
+    const chapter = pickCandidate(ref, candidates);
+    if (chapter) remaps.push({ from: ref.url, to: chapter.url, chapter });
+  }
+  return remaps;
+}
+
+/**
+ * The matches for entries a chapter can only have one of, such as a download.
+ * Chapters in `claimedUrls` still count as candidates: leaving them out made
+ * another group's copy look like the only match once the right one was
+ * downloaded.
  */
 export function planChapterUrlRemaps(
   refs: readonly ChapterRef[],
   chapters: readonly ChapterDto[],
   claimedUrls: ReadonlySet<string> = new Set(),
 ): ChapterUrlRemap[] {
-  if (chapters.length === 0) return [];
-  const liveUrls = new Set(chapters.map(c => c.url));
   const taken = new Set(claimedUrls);
-  const remaps: ChapterUrlRemap[] = [];
-  const seen = new Set<string>();
-  for (const ref of refs) {
-    if (liveUrls.has(ref.url) || seen.has(ref.url)) continue;
-    seen.add(ref.url);
-    const chapter = pickCandidate(ref, chapters);
-    if (!chapter || taken.has(chapter.url)) continue;
-    taken.add(chapter.url);
-    remaps.push({ from: ref.url, to: chapter.url, chapter });
-  }
-  return remaps;
+  return matchStaleRefs(refs, chapters).filter(({ to }) => {
+    if (taken.has(to)) return false;
+    taken.add(to);
+    return true;
+  });
 }
 
 function downloadRef(entry: DownloadEntry): ChapterRef {
@@ -144,47 +171,66 @@ export async function reconcileChapterUrls(
   ]);
 
   const liveUrls = new Set(chapters.map(c => c.url));
+  const former = new Map<string, ChapterRef>();
+  for (const c of peekFormerChapters(sourceId, mangaUrl)) {
+    if (liveUrls.has(c.url)) continue;
+    former.set(c.url, {
+      url: c.url,
+      name: c.name,
+      number: numberFor(c.name, c.chapterNumber),
+      scanlator: c.scanlator,
+    });
+  }
+
   const titleDownloads = getDownloads().filter(
     e => e.sourceId === sourceId && e.mangaUrl === mangaUrl,
   );
   // Never move an in-flight download out from under its worker.
-  const staleDownloads = titleDownloads.filter(
-    e => !liveUrls.has(e.chapterUrl) && e.status !== 'downloading',
-  );
-  const history = getHistoryEntry(sourceId, mangaUrl);
-  const staleHistory = history && !liveUrls.has(history.chapterUrl) ? history : undefined;
-  if (staleDownloads.length === 0 && !staleHistory) return 0;
-
-  const refs = new Map<string, ChapterRef>();
-  for (const entry of staleDownloads) refs.set(entry.chapterUrl, downloadRef(entry));
-  if (staleHistory && !refs.has(staleHistory.chapterUrl)) {
-    refs.set(staleHistory.chapterUrl, {
-      url: staleHistory.chapterUrl,
-      name: staleHistory.chapterName,
-      number: chapterNumberFromName(staleHistory.chapterName),
-    });
-  }
-
-  const remaps = planChapterUrlRemaps(
-    [...refs.values()],
+  const downloadRefs = titleDownloads
+    .filter(e => !liveUrls.has(e.chapterUrl) && e.status !== 'downloading')
+    .map(e => former.get(e.chapterUrl) ?? downloadRef(e));
+  const downloadRemaps = planChapterUrlRemaps(
+    downloadRefs,
     chapters,
     new Set(titleDownloads.map(e => e.chapterUrl)),
   );
-  if (remaps.length === 0) return 0;
+
+  const markRefs = [...downloadRefs];
+  const history = getHistoryEntry(sourceId, mangaUrl);
+  if (history && !liveUrls.has(history.chapterUrl)) {
+    // History doesn't keep the scan group, so the old list knows better.
+    markRefs.push(
+      former.get(history.chapterUrl) ?? {
+        url: history.chapterUrl,
+        name: history.chapterName,
+        number: chapterNumberFromName(history.chapterName),
+      },
+    );
+  }
+  const progress = getChapterProgressSnapshot();
+  const hasProgress = (url: string) => progress[chapterKey(sourceId, url)] != null;
+  for (const ref of former.values()) if (hasProgress(ref.url)) markRefs.push(ref);
+  // Unlike a download, marks can join the ones a chapter already has: the
+  // furthest wins, so a chapter with its own download still gets them.
+  const markRemaps = matchStaleRefs(markRefs, chapters);
 
   remapDownloadedChapters(
     sourceId,
     mangaUrl,
-    remaps.map(r => ({ from: r.from, chapter: r.chapter })),
+    downloadRemaps.map(r => ({ from: r.from, chapter: r.chapter })),
   );
   remapChapterProgress(
     sourceId,
-    remaps.map(r => ({ from: r.from, to: r.to })),
+    markRemaps.map(r => ({ from: r.from, to: r.to })),
   );
   remapHistoryChapter(
     sourceId,
     mangaUrl,
-    remaps.map(r => ({ from: r.from, to: r.to, name: r.chapter.name })),
+    markRemaps.map(r => ({ from: r.from, to: r.to, name: r.chapter.name })),
   );
-  return remaps.length;
+  // What's left has marks but no chapter to give them to yet. The source may
+  // still list it again, under another link.
+  const left = getChapterProgressSnapshot();
+  pruneFormerChapters(sourceId, mangaUrl, c => left[chapterKey(sourceId, c.url)] != null);
+  return markRemaps.length;
 }

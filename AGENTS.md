@@ -317,6 +317,15 @@ newest value. Write through it rather than calling `setItem` on a store's key.
   `src/sources/` (`pinned`, `languageFilter`, `sourceHealth`), `src/reader/readerSettings.ts`,
   and the theme/appearance prefs in `ThemeProvider`. `src/engine/mangaCache.ts`
   is a persisted LRU of recent details + chapter lists so revisits open instantly.
+- **Chapter links can change.** Downloads, read marks and History are stored by
+  chapter link, and a source can give a whole title new ones at once. When a
+  list is refreshed, `reconcileChapterUrls` (`src/library/chapterReconcile.ts`)
+  moves them to the new links by number, name and scan group, never across two
+  named groups and never on an ambiguous match. A read mark holds only its link,
+  so `mangaCache` keeps the name, number and group of read chapters that left
+  the list (`peekFormerChapters`), through failed refreshes too. Marks can't
+  follow for a title whose list has dropped out of the cache (the 100 most
+  recently fetched stay).
 
 When you add a new persisted store, follow the favorites pattern (in-memory state
 + listeners + `makePersistence`); don't sprinkle `AsyncStorage` calls in screens.
@@ -533,7 +542,8 @@ src/
   store/         persist.ts (AsyncStorage wrapper)
   hooks/         useAsync, usePagedCatalog (infinite scroll)
   library/       favorites, categories, collections (library view), history,
-                 chapterProgress (read flags + resume), libraryUpdates
+                 chapterProgress (read flags + resume), chapterReconcile
+                 (local state follows changed chapter links), libraryUpdates
                  (new-chapters scan/feed), backgroundUpdates (closed-app
                  check settings), scanlatorFilters (hidden scan groups),
                  downloads (queue),
