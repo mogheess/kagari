@@ -50,6 +50,9 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
         val hiddenGroups = storage.read(HIDDEN_SCANLATORS_KEY)
             ?.let { runCatching { json.decodeFromString<Map<String, List<String>>>(it) }.getOrNull() }
             .orEmpty()
+        val knownChapters = storage.read(KNOWN_CHAPTERS_KEY)
+            ?.let { runCatching { json.decodeFromString<Map<String, Map<String, List<String>>>>(it) }.getOrNull() }
+            .orEmpty()
         val inbox = BackgroundUpdates.readInbox(context)
 
         val facade = EngineFacade.get(context)
@@ -61,7 +64,7 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
                 .filter { it.sourceId in installed }
                 .map { fav ->
                     async {
-                        gate.withPermit { check(facade, fav, snapshots, hiddenGroups, inbox) }
+                        gate.withPermit { check(facade, fav, snapshots, knownChapters, hiddenGroups, inbox) }
                     }
                 }
                 .awaitAll()
@@ -82,6 +85,7 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
         facade: EngineFacade,
         fav: Favorite,
         snapshots: Map<String, List<String>>,
+        knownChapters: Map<String, Map<String, List<String>>>,
         hiddenGroups: Map<String, List<String>>,
         inbox: BackgroundInbox,
     ): Pair<InboxUpdate, Pair<String, List<String>>>? {
@@ -104,7 +108,8 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
         } else {
             chapters.filter { scanlatorOf(it) !in hidden }.ifEmpty { chapters }
         }
-        val fresh = shown.filter { it.url !in known }
+        val unseen = shown.filter { it.url !in known }
+        val fresh = knownChapters[key]?.let { onlyNew(unseen, chapters, it) } ?: unseen
         if (fresh.isEmpty()) return null
         val newest = fresh.sortedWith(NEWEST_FIRST).first()
         val update = InboxUpdate(
@@ -120,22 +125,55 @@ class LibraryUpdateWorker(context: Context, params: WorkerParameters) :
         return update to (key to fresh.map { it.url })
     }
 
-    private companion object {
-        const val TAG = "LibraryUpdateWorker"
-        const val FAVORITES_KEY = "@kagari/favorites/v1"
-        const val SNAPSHOTS_KEY = "@kagari/librarySnapshots/v1"
+    internal companion object {
+        private const val TAG = "LibraryUpdateWorker"
+        private const val FAVORITES_KEY = "@kagari/favorites/v1"
+        private const val SNAPSHOTS_KEY = "@kagari/librarySnapshots/v1"
+        /** `src/library/knownChapters.ts`: chapter numbers per scan group, per title. */
+        private const val KNOWN_CHAPTERS_KEY = "@kagari/libraryKnownChapters/v1"
         /** `src/library/scanlatorFilters.ts`: hidden scan groups per title. */
-        const val HIDDEN_SCANLATORS_KEY = "@kagari/hidden-scanlators/v1"
+        private const val HIDDEN_SCANLATORS_KEY = "@kagari/hidden-scanlators/v1"
         private val ZERO_WIDTH = Regex("[\u200B-\u200D\uFEFF]")
 
         /** A chapter's group as the app compares it (`src/utils/scanlator.ts`). */
-        fun scanlatorOf(chapter: ChapterDto): String =
+        private fun scanlatorOf(chapter: ChapterDto): String =
             chapter.scanlator.orEmpty().replace(ZERO_WIDTH, "").trim()
+
+        /** The number as the app writes it ("343", "343.5"), or the name without one. */
+        private fun idOf(chapter: ChapterDto): String =
+            if (chapter.chapterNumber >= 0) {
+                chapter.chapterNumber.toString().toBigDecimal().stripTrailingZeros().toPlainString()
+            } else {
+                chapter.name
+            }
+
+        /**
+         * The chapters among [unseen] that are new, not a known one under a new
+         * link: those that make their group list a number more times than it
+         * ever did. Same rule as `onlyNewChapters` in the app.
+         */
+        fun onlyNew(
+            unseen: List<ChapterDto>,
+            listed: List<ChapterDto>,
+            known: Map<String, List<String>>,
+        ): List<ChapterDto> {
+            val extra = listed.groupingBy { scanlatorOf(it) to idOf(it) }.eachCount().toMutableMap()
+            known.forEach { (group, ids) ->
+                ids.forEach { id -> extra.computeIfPresent(group to id) { _, count -> count - 1 } }
+            }
+            return unseen.filter { chapter ->
+                val key = scanlatorOf(chapter) to idOf(chapter)
+                val left = extra[key] ?: 0
+                if (left > 0) extra[key] = left - 1
+                left > 0
+            }
+        }
+
         /** Same as the in-app scan: gentle on sources. */
-        const val SCAN_CONCURRENCY = 3
+        private const val SCAN_CONCURRENCY = 3
 
         /** Newest first: by chapter number when both have one, else by upload date (as in the app). */
-        val NEWEST_FIRST = Comparator<ChapterDto> { a, b ->
+        private val NEWEST_FIRST = Comparator<ChapterDto> { a, b ->
             if (a.chapterNumber >= 0 && b.chapterNumber >= 0 && a.chapterNumber != b.chapterNumber) {
                 b.chapterNumber.compareTo(a.chapterNumber)
             } else {

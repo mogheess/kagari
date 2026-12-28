@@ -65,3 +65,28 @@ test('chapters from a group hidden on the title are not new', async () => {
 
   act(() => renderer?.unmount());
 });
+
+test('chapters the source gave new links are not new, and a real one among them is', async () => {
+  let feed: LibraryUpdate[] = [];
+  function Probe() {
+    feed = useLibraryUpdates();
+    return null;
+  }
+  let renderer: TestRenderer.ReactTestRenderer | undefined;
+  act(() => {
+    renderer = TestRenderer.create(<Probe />);
+  });
+  const before = feed.length;
+  const relinked = listed.map(c => (c.scanlator === 'unofficial' ? { ...c, url: `${c.url}-v2` } : c));
+
+  listed = relinked;
+  await act(() => checkLibraryUpdates(engine, { force: true }));
+  expect(feed).toHaveLength(before);
+
+  listed = [chapter(3, 'unofficial'), ...relinked.map(c => ({ ...c, url: `${c.url}-v3` }))];
+  await act(() => checkLibraryUpdates(engine, { force: true }));
+  expect(feed).toHaveLength(before + 1);
+  expect(feed[0]).toMatchObject({ newCount: 1, latestChapterUrl: '/m/unofficial/3' });
+
+  act(() => renderer?.unmount());
+});

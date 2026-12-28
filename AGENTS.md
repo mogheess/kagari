@@ -461,7 +461,10 @@ When you add a new persisted store, follow the favorites pattern (in-memory stat
   - **Library new chapters** (`src/library/libraryUpdates.ts`): scans each
     favorite via `engine.getChapters`, diffs against a persisted per-manga url
     snapshot, and records new chapters into the Updates feed; 6h TTL, concurrency
-    3, best-effort (a not-installed/offline source is skipped).
+    3, best-effort (a not-installed/offline source is skipped). Sources give
+    chapters new links (MangaFire: 198 of one title's at once), so each scan
+    group's chapter numbers are kept too (`knownChapters.ts`), and a new link
+    for a number the group already had isn't a new chapter.
   - **Closed-app checks** (`src/library/backgroundUpdates.ts` ⇄ native
     `com/manhwa/updates/`): a WorkManager job (`LibraryUpdateWorker`) runs the
     same diff while the app is closed, reading the library and snapshots
