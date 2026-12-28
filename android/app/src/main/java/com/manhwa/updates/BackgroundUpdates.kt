@@ -98,7 +98,10 @@ object BackgroundUpdates {
             val current = readInbox(context)
             val mergedSnaps = current.snapshots.toMutableMap()
             snapshots.forEach { (key, urls) -> mergedSnaps[key] = (mergedSnaps[key].orEmpty() + urls).distinct() }
-            val next = BackgroundInbox(updates = current.updates + found, snapshots = mergedSnaps)
+            val next = BackgroundInbox(
+                updates = (current.updates + found).sortedByDescending { it.foundAt },
+                snapshots = mergedSnaps,
+            )
             prefs(context).edit().putString(KEY_INBOX, json.encodeToString(next)).apply()
         }
 
@@ -119,15 +122,16 @@ object BackgroundUpdates {
             return
         }
         ensureChannel(context)
-        val chapters = found.sumOf { it.newCount }
-        val titles = found.map { it.title }.distinct()
+        val ordered = found.sortedByDescending { it.foundAt }
+        val chapters = ordered.sumOf { it.newCount }
+        val titles = ordered.map { it.title }.distinct()
         val title = if (chapters == 1) "1 new chapter" else "$chapters new chapters"
         val text = titles.joinToString(", ")
         val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
-        found.take(6).forEach { u ->
+        ordered.take(6).forEach { u ->
             style.addLine(if (u.newCount > 1) "${u.title} · ${u.newCount} new" else "${u.title} · ${u.latestChapterName}")
         }
-        if (found.size > 6) style.setSummaryText("+${found.size - 6} more")
+        if (ordered.size > 6) style.setSummaryText("+${ordered.size - 6} more")
 
         val open = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
