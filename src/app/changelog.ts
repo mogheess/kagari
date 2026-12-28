@@ -20,6 +20,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Global search: Select all and Clear all for the sources in your languages.',
       'Downloaded chapters stay readable when a source changes its chapter links, and keep their read progress and History entry. Unfinished downloads continue instead of starting over.',
       'Downloaded chapters a source no longer lists keep their place on the title page, marked No longer on source, so you can still read or delete them.',
+      'Read marks and page positions stay with their chapters when a source changes its chapter links, downloaded or not.',
       'New-chapter alerts no longer count chapters you already had when a source changes their links.',
       'A crash inside an extension no longer takes Kagari down with it in most cases.',
       'Sorting a title oldest first is remembered for that title.',
