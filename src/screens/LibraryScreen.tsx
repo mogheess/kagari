@@ -51,6 +51,7 @@ import {
   setCollectionCover,
   clearCollectionCover,
 } from '../library/collectionCovers';
+import { mangaCoverKey, useMangaCovers } from '../library/mangaCovers';
 import type { RootStackParamList } from '../navigation/types';
 import type { MangaDto } from '../engine/types';
 
@@ -719,13 +720,15 @@ function CoverPicker({
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const customCovers = useMangaCovers();
 
   const seenArt = new Set<string>();
   const art: { uri: string; sourceId: string }[] = [];
   for (const i of collection?.items ?? []) {
-    if (i.thumbnailUrl && !seenArt.has(i.thumbnailUrl)) {
-      seenArt.add(i.thumbnailUrl);
-      art.push({ uri: i.thumbnailUrl, sourceId: i.sourceId });
+    const uri = customCovers[mangaCoverKey(i.sourceId, i.url)] ?? i.thumbnailUrl;
+    if (uri && !seenArt.has(uri)) {
+      seenArt.add(uri);
+      art.push({ uri, sourceId: i.sourceId });
     }
   }
   const cols = 3;

@@ -387,6 +387,17 @@ export interface Engine {
    * natively (no installed source, non-http url, or failure).
    */
   fetchCover(sourceId: string, url: string): Promise<string>;
+  /**
+   * Opens the system image picker for a custom manga cover. Resolves with a
+   * content URI, or null if the user cancelled.
+   */
+  pickCoverImage(): Promise<string | null>;
+  /**
+   * Copies an image (content:// or file://) into persistent app storage as the
+   * custom cover for `key`; resolves with its local file:// uri. Earlier files
+   * for the same key are replaced.
+   */
+  saveCustomCover(uri: string, key: string): Promise<string>;
 
   // offline downloads
   /**

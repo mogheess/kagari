@@ -18,6 +18,7 @@ import {
   type DownloadEntry,
 } from '../library/downloads';
 import { queueGroups, type QueueGroup } from '../library/downloadQueue';
+import { useMangaCover } from '../library/mangaCovers';
 import type { RootStackParamList } from '../navigation/types';
 import type { MangaStatus } from '../engine/types';
 
@@ -131,6 +132,7 @@ export function DownloadQueueScreen() {
 
 function QueueCard({ group, paused, onOpen }: { group: QueueGroup; paused: boolean; onOpen: () => void }) {
   const theme = useTheme();
+  const coverUri = useMangaCover(group.sourceId, group.mangaUrl, group.thumbnailUrl);
   const current = group.active.find(e => e.status === 'downloading');
   const lines = [...group.active, ...group.failed];
   const shown = lines.slice(0, LINES_PER_TITLE);
@@ -155,9 +157,9 @@ function QueueCard({ group, paused, onOpen }: { group: QueueGroup; paused: boole
     <View style={[styles.card, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
       <Pressable onPress={onOpen} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.7 : 1 }]}>
         <View style={[styles.thumb, { backgroundColor: theme.colors.elevated }]}>
-          {group.thumbnailUrl ? (
+          {coverUri ? (
             <RemoteImage
-              uri={group.thumbnailUrl}
+              uri={coverUri}
               sourceId={group.sourceId}
               style={StyleSheet.absoluteFill}
               resizeMode="cover"

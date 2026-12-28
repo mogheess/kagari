@@ -4,6 +4,7 @@ import LinearGradient from 'react-native-linear-gradient';
 import { useTheme } from '../theme/ThemeProvider';
 import { Icon } from './Icon';
 import { RemoteImage } from './RemoteImage';
+import { useMangaCover } from '../library/mangaCovers';
 import type { MangaDto } from '../engine/types';
 
 interface FeaturedHeroProps {
@@ -19,6 +20,7 @@ interface FeaturedHeroProps {
 export function FeaturedHero({ manga, tagline, onPress }: FeaturedHeroProps) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
+  const coverUri = useMangaCover(manga.sourceId, manga.url, manga.thumbnailUrl);
   const cardWidth = width - theme.spacing.lg * 2;
   // Portrait-leaning poster: tall enough that the cover fills the card with only
   // a small symmetric crop, without dominating the screen.
@@ -38,9 +40,9 @@ export function FeaturedHero({ manga, tagline, onPress }: FeaturedHeroProps) {
         },
       ]}
     >
-      {manga.thumbnailUrl ? (
+      {coverUri ? (
         <RemoteImage
-          uri={manga.thumbnailUrl}
+          uri={coverUri}
           sourceId={manga.sourceId}
           style={StyleSheet.absoluteFill}
           resizeMode="cover"

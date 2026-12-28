@@ -60,6 +60,7 @@ import {
   type DownloadStatus,
 } from '../library/downloads';
 import { offerToAddToLibrary } from '../library/downloadsLibrary';
+import { mangaCoverKey, setMangaCover } from '../library/mangaCovers';
 import { Icon, type IconName } from '../components/Icon';
 import { PageSlider } from '../components/PageSlider';
 import { BottomSheet } from '../components/BottomSheet';
@@ -505,6 +506,25 @@ export function ReaderScreen() {
       notify(e instanceof Error ? e.message : 'Could not share the page');
     }
   }, [resolveMenuPageUri, engine]);
+
+  const onUseAsCover = useCallback(async () => {
+    setMenuOpen(false);
+    const uri = await resolveMenuPageUri();
+    if (!uri) {
+      notify('This page has not loaded yet');
+      return;
+    }
+    try {
+      const saved = await engine.saveCustomCover(
+        uri,
+        mangaCoverKey(params.sourceId, params.mangaUrl),
+      );
+      setMangaCover(params.sourceId, params.mangaUrl, saved);
+      notify('Cover updated');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Could not set cover');
+    }
+  }, [resolveMenuPageUri, engine, params.sourceId, params.mangaUrl]);
 
   const onReloadPage = useCallback(() => {
     setMenuOpen(false);
@@ -1375,6 +1395,7 @@ export function ReaderScreen() {
         onReload={onReloadPage}
         onSave={onSavePage}
         onShare={onSharePage}
+        onUseAsCover={onUseAsCover}
         onDownload={onDownloadChapter}
         onClose={() => setMenuOpen(false)}
       />
@@ -1957,6 +1978,7 @@ function ReaderMenuSheet({
   onReload,
   onSave,
   onShare,
+  onUseAsCover,
   onDownload,
   onClose,
 }: {
@@ -1973,6 +1995,7 @@ function ReaderMenuSheet({
   onReload: () => void;
   onSave: () => void;
   onShare: () => void;
+  onUseAsCover: () => void;
   onDownload: () => void;
   onClose: () => void;
 }) {
@@ -2021,6 +2044,13 @@ function ReaderMenuSheet({
       label: 'Share page',
       hint: 'Send this page to another app',
       onPress: onShare,
+    },
+    {
+      key: 'cover',
+      icon: 'image',
+      label: 'Use as cover',
+      hint: 'Set this page as the title’s cover art',
+      onPress: onUseAsCover,
     },
     {
       key: 'download',
