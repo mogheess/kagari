@@ -26,6 +26,7 @@ const MAX_ENTRIES = 5000;
 const store = makePersistence<Record<string, ChapterProgress>>('@kagari/chapterProgress/v1');
 
 let progress: Record<string, ChapterProgress> = {};
+let hydrated = false;
 const listeners = new Set<() => void>();
 
 export function chapterKey(sourceId: string, chapterUrl: string): string {
@@ -59,8 +60,22 @@ async function hydrate(): Promise<void> {
     // In-memory updates recorded before hydrate finished win.
     progress = { ...stored, ...progress };
   }
+  hydrated = true;
   emit();
   persist();
+}
+
+/** Resolves once the persisted read state has loaded. */
+export function whenChapterProgressHydrated(): Promise<void> {
+  if (hydrated) return Promise.resolve();
+  return new Promise(resolve => {
+    const check = () => {
+      if (!hydrated) return;
+      listeners.delete(check);
+      resolve();
+    };
+    listeners.add(check);
+  });
 }
 
 /**
@@ -127,6 +142,47 @@ export function importChapterProgress(entries: ChapterProgressImport[]): number 
     persist();
   }
   return changed;
+}
+
+/**
+ * Moves read state to a chapter's new URL after a source renames chapter ids,
+ * merging with anything already recorded under the new key. Returns how many
+ * old entries were moved.
+ */
+export function remapChapterProgress(
+  sourceId: string,
+  remaps: readonly { from: string; to: string }[],
+): number {
+  let moved = 0;
+  let next = progress;
+  for (const { from, to } of remaps) {
+    if (from === to) continue;
+    const oldKey = chapterKey(sourceId, from);
+    const old = next[oldKey];
+    if (!old) continue;
+    if (next === progress) next = { ...progress };
+    const newKey = chapterKey(sourceId, to);
+    const current = next[newKey];
+    if (current) {
+      next[newKey] = {
+        lastPage: Math.max(current.lastPage, old.lastPage),
+        pageCount: Math.max(current.pageCount, old.pageCount),
+        read: current.read || old.read,
+        readAt: Math.max(current.readAt, old.readAt),
+      };
+    } else {
+      next[newKey] = old;
+    }
+    delete next[oldKey];
+    moved += 1;
+  }
+  if (moved > 0) {
+    progress = next;
+    prune();
+    emit();
+    persist();
+  }
+  return moved;
 }
 
 /** Non-reactive snapshot of all chapter progress (for migration). */

@@ -23,6 +23,12 @@ export interface DownloadEntry {
   title: string;
   thumbnailUrl?: string;
   chapterUrl: string;
+  /**
+   * URL the chapter's files are stored under, when the source has since changed
+   * the chapter's URL (extension updates can rename chapter ids). Omitted while
+   * it still equals `chapterUrl`.
+   */
+  storageUrl?: string;
   chapterName: string;
   /** Kept so a title's downloads can be read in order without its source. */
   chapterNumber?: number;
@@ -70,6 +76,13 @@ function persist(): void {
 
 function sameChapter(e: DownloadEntry, sourceId: string, chapterUrl: string): boolean {
   return e.sourceId === sourceId && e.chapterUrl === chapterUrl;
+}
+
+/** URL a downloaded chapter's files live under (see `DownloadEntry.storageUrl`). */
+export function downloadStorageUrl(
+  entry: Pick<DownloadEntry, 'chapterUrl' | 'storageUrl'>,
+): string {
+  return entry.storageUrl ?? entry.chapterUrl;
 }
 
 function patch(sourceId: string, chapterUrl: string, changes: Partial<DownloadEntry>): void {
@@ -133,7 +146,7 @@ export async function migrateDownloadsToStorage(
   for (let i = 0; i < done.length; i += 1) {
     const e = done[i];
     try {
-      await engine.migrateDownloadedChapter(e.sourceId, e.chapterUrl, downloadMeta(e));
+      await engine.migrateDownloadedChapter(e.sourceId, downloadStorageUrl(e), downloadMeta(e));
       moved += 1;
     } catch {
       failed += 1;
@@ -337,14 +350,58 @@ export function enqueueDownloads(manga: MangaDto, chapters: readonly ChapterDto[
   return added.length;
 }
 
+export interface DownloadUrlRemap {
+  from: string;
+  chapter: ChapterDto;
+}
+
+/**
+ * Re-points stale download entries at a chapter's current URL after a source
+ * renames its chapter ids. Finished downloads keep the URL their files live
+ * under so they stay readable and deletable without moving anything on disk.
+ */
+export function remapDownloadedChapters(
+  sourceId: string,
+  mangaUrl: string,
+  remaps: readonly DownloadUrlRemap[],
+): number {
+  if (remaps.length === 0) return 0;
+  const byOldUrl = new Map(remaps.map(r => [r.from, r.chapter]));
+  let changed = 0;
+  entries = entries.map(e => {
+    if (e.sourceId !== sourceId || e.mangaUrl !== mangaUrl) return e;
+    const chapter = byOldUrl.get(e.chapterUrl);
+    if (!chapter) return e;
+    changed += 1;
+    return {
+      ...e,
+      chapterUrl: chapter.url,
+      storageUrl: e.status === 'done' ? e.storageUrl ?? e.chapterUrl : e.storageUrl,
+      chapterName: chapter.name || e.chapterName,
+      chapterNumber: chapter.chapterNumber >= 0 ? chapter.chapterNumber : e.chapterNumber,
+      dateUpload: chapter.dateUpload || e.dateUpload,
+      scanlator: chapter.scanlator ?? e.scanlator,
+      memo: chapter.memo ?? e.memo,
+    };
+  });
+  if (changed > 0) {
+    emit();
+    persist();
+  }
+  return changed;
+}
+
 /** Removes a chapter from the queue/library and deletes its files. */
 export function removeDownload(sourceId: string, chapterUrl: string): void {
   const id = chapterId(sourceId, chapterUrl);
   removals.set(id, (removals.get(id) ?? 0) + 1);
+  const entry = entries.find(e => sameChapter(e, sourceId, chapterUrl));
   entries = entries.filter(e => !sameChapter(e, sourceId, chapterUrl));
   emit();
   persist();
-  void getEngine().deleteDownloadedChapter(sourceId, chapterUrl).catch(() => {});
+  void getEngine()
+    .deleteDownloadedChapter(sourceId, entry ? downloadStorageUrl(entry) : chapterUrl)
+    .catch(() => {});
 }
 
 /** Retries a failed download. */
@@ -447,6 +504,16 @@ export function getDownloadEntry(
   chapterUrl: string,
 ): DownloadEntry | undefined {
   return entries.find(e => sameChapter(e, sourceId, chapterUrl));
+}
+
+/**
+ * Where a chapter's downloaded files are stored. Usually its current URL, but
+ * after a source renames chapter ids a finished download keeps its original
+ * storage URL (see `DownloadEntry.storageUrl`).
+ */
+export function getDownloadedChapterUrl(sourceId: string, chapterUrl: string): string {
+  const entry = entries.find(e => sameChapter(e, sourceId, chapterUrl));
+  return entry ? downloadStorageUrl(entry) : chapterUrl;
 }
 
 /** Whether the persisted queue has been merged into memory yet. */

@@ -59,6 +59,7 @@ import {
   retryDownload,
 } from '../library/downloads';
 import { offerToAddToLibrary } from '../library/downloadsLibrary';
+import { reconcileChapterUrls } from '../library/chapterReconcile';
 import { FastScroller, type FastScrollerHandle } from '../components/FastScroller';
 import { BottomSheet } from '../components/BottomSheet';
 import type { RootStackParamList } from '../navigation/types';
@@ -230,6 +231,10 @@ export function MangaDetailScreen() {
   // list chapters (offline, blocked, or its extension isn't installed) the
   // downloaded ones stand in, so they stay readable, in order, without it.
   const allDownloads = useDownloads();
+  useEffect(() => {
+    if (!liveChapters || liveChapters.length === 0) return;
+    reconcileChapterUrls(params.sourceId, params.mangaUrl, liveChapters).catch(() => {});
+  }, [liveChapters, params.sourceId, params.mangaUrl]);
   const downloadedHere = useMemo(
     () => downloadedChapterList(allDownloads, params.sourceId, params.mangaUrl),
     [allDownloads, params.sourceId, params.mangaUrl],
