@@ -1,7 +1,7 @@
 jest.mock('@react-native-async-storage/async-storage', () => {
   const data: Record<string, string> = {
     '@kagari/librarySort/v1': JSON.stringify({
-      mode: 'artist',
+      mode: 'author',
       direction: 'asc',
       customOrder: ['1\u0000/b'],
     }),
@@ -63,19 +63,29 @@ describe('sortLibraryFavorites', () => {
       .toEqual(['charlie', 'beta', 'Alpha']);
   });
 
-  test('sorts by artist, falling back to author and leaving missing artists last', () => {
+  test('sorts by author, falling back to artist and leaving missing authors last', () => {
     const list = [
-      fav('/1', 'One', { artist: 'Zed' }),
-      fav('/2', 'Two', { author: 'amy' }),
+      fav('/1', 'One', { author: 'Zed' }),
+      fav('/2', 'Two', { artist: 'amy' }),
       fav('/3', 'Three'),
-      fav('/4', 'Four', { artist: 'Bob' }),
+      fav('/4', 'Four', { author: 'Bob' }),
     ];
     expect(
-      sortLibraryFavorites(list, { ...base, mode: 'artist', direction: 'asc' }).map(f => f.url),
+      sortLibraryFavorites(list, { ...base, mode: 'author', direction: 'asc' }).map(f => f.url),
     ).toEqual(['/2', '/4', '/1', '/3']);
     expect(
-      sortLibraryFavorites(list, { ...base, mode: 'artist', direction: 'desc' }).map(f => f.url),
+      sortLibraryFavorites(list, { ...base, mode: 'author', direction: 'desc' }).map(f => f.url),
     ).toEqual(['/1', '/4', '/2', '/3']);
+  });
+
+  test('prefers author over artist when both are present', () => {
+    const list = [
+      fav('/1', 'One', { author: 'Zed', artist: 'Amy' }),
+      fav('/2', 'Two', { author: 'Amy', artist: 'Zed' }),
+    ];
+    expect(
+      sortLibraryFavorites(list, { ...base, mode: 'author', direction: 'asc' }).map(f => f.url),
+    ).toEqual(['/2', '/1']);
   });
 
   test('sorts by date added in both directions', () => {
@@ -135,7 +145,7 @@ test('reorderSubsetOrder reorders only the visible titles in the full order', ()
 test('hydrates and persists sort mode, direction and custom order', async () => {
   await Promise.resolve();
   expect(getLibrarySortSnapshot()).toEqual({
-    mode: 'artist',
+    mode: 'author',
     direction: 'asc',
     customOrder: ['1\u0000/b'],
   });

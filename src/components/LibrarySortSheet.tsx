@@ -14,7 +14,7 @@ import {
 
 const MODES: { mode: LibrarySortMode; label: string; hint: string }[] = [
   { mode: 'name', label: 'Name', hint: 'Title' },
-  { mode: 'artist', label: 'Artist', hint: 'Artist name (falls back to author)' },
+  { mode: 'author', label: 'Author', hint: 'Author name (falls back to artist)' },
   { mode: 'dateAdded', label: 'Date added', hint: 'When added to your library' },
   { mode: 'custom', label: 'Custom order', hint: 'Your own arrangement' },
 ];

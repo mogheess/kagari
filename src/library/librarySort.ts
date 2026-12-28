@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react';
 import { makePersistence } from '../store/persist';
 import { favoriteKey, type FavoriteManga } from './favorites';
 
-export type LibrarySortMode = 'name' | 'artist' | 'dateAdded' | 'custom';
+export type LibrarySortMode = 'name' | 'author' | 'dateAdded' | 'custom';
 export type LibrarySortDirection = 'asc' | 'desc';
 
 export interface LibrarySortState {
@@ -33,8 +33,8 @@ function compareKeys(a: FavoriteManga, b: FavoriteManga): number {
   return favoriteKey(a.sourceId, a.url).localeCompare(favoriteKey(b.sourceId, b.url));
 }
 
-function artistOf(f: FavoriteManga): string {
-  return (f.artist ?? f.author ?? '').trim();
+function authorOf(f: FavoriteManga): string {
+  return (f.author ?? f.artist ?? '').trim();
 }
 
 /** Pure: returns a sorted copy of the favorites for the given preference. */
@@ -69,10 +69,10 @@ export function sortLibraryFavorites(
   }
 
   return [...favorites].sort((a, b) => {
-    if (sort.mode === 'artist') {
-      const av = artistOf(a);
-      const bv = artistOf(b);
-      // Missing artists stay at the end in either direction.
+    if (sort.mode === 'author') {
+      const av = authorOf(a);
+      const bv = authorOf(b);
+      // Missing authors stay at the end in either direction.
       if (!av && !bv) return compareKeys(a, b) * direction;
       if (!av) return 1;
       if (!bv) return -1;
@@ -141,7 +141,7 @@ function persist(): void {
 }
 
 function isMode(value: unknown): value is LibrarySortMode {
-  return value === 'name' || value === 'artist' || value === 'dateAdded' || value === 'custom';
+  return value === 'name' || value === 'author' || value === 'dateAdded' || value === 'custom';
 }
 
 function isDirection(value: unknown): value is LibrarySortDirection {
