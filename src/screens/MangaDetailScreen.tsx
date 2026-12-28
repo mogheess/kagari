@@ -38,6 +38,7 @@ import {
   toggleFavorite,
   useFavorite,
   setMangaCategories,
+  updateFavoriteMetadata,
   findFavoritesByTitle,
   favoriteToManga,
   type FavoriteManga,
@@ -208,6 +209,7 @@ export function MangaDetailScreen() {
       title: details.title || params.preview.title,
       thumbnailUrl: details.thumbnailUrl ?? params.preview.thumbnailUrl,
       author: details.author ?? params.preview.author,
+      artist: details.artist ?? params.preview.artist,
     };
   }, [details, params.preview]);
 
@@ -220,6 +222,17 @@ export function MangaDetailScreen() {
   const assignedNames = categories
     .filter(c => favorite?.categoryIds.includes(c.id))
     .map(c => c.name);
+
+  useEffect(() => {
+    if (!favorite || !manga) return;
+    updateFavoriteMetadata(params.sourceId, params.mangaUrl, {
+      title: manga.title,
+      thumbnailUrl: manga.thumbnailUrl,
+      author: manga.author,
+      artist: manga.artist,
+      memo: manga.memo,
+    });
+  }, [favorite, manga, params.sourceId, params.mangaUrl]);
 
   const allSources = useSources();
   const sourcesLoaded = useSourcesLoaded();
