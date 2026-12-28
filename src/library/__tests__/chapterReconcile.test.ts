@@ -130,6 +130,37 @@ describe('planChapterUrlRemaps', () => {
     expect(remaps).toEqual([]);
   });
 
+  describe('with copies from two scan groups', () => {
+    const unofficial = chapter('/new-u', 'Ch. 1', 1, 'unofficial');
+    const official = chapter('/new-o', 'Ch. 1', 1, 'official');
+    const old = ref({ name: 'Ch. 1', scanlator: 'unofficial' });
+
+    test('follows the same group', () => {
+      const remaps = planChapterUrlRemaps([old], [official, unofficial]);
+      expect(remaps.map(r => r.to)).toEqual(['/new-u']);
+    });
+
+    test('leaves the other copy alone when the right one is already downloaded', () => {
+      expect(planChapterUrlRemaps([old], [official, unofficial], new Set(['/new-u']))).toEqual([]);
+    });
+
+    test('leaves the other copy alone when the source dropped this one', () => {
+      expect(planChapterUrlRemaps([old], [official])).toEqual([]);
+    });
+
+    test('skips an entry with no known group instead of taking what is left', () => {
+      const unknown = ref({ name: 'Ch. 1' });
+      expect(
+        planChapterUrlRemaps([unknown], [official, unofficial], new Set(['/new-u'])),
+      ).toEqual([]);
+    });
+
+    test('still matches when the source no longer names groups', () => {
+      const remaps = planChapterUrlRemaps([old], [chapter('/new', 'Ch. 1', 1)]);
+      expect(remaps.map(r => r.to)).toEqual(['/new']);
+    });
+  });
+
   test('does not map an entry whose URL is still in the source list', () => {
     const remaps = planChapterUrlRemaps(
       [ref({ url: '/new-1' })],

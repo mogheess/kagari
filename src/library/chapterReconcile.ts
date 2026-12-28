@@ -7,6 +7,7 @@
  * instead of making the user download everything again.
  */
 import type { ChapterDto } from '../engine/types';
+import { cleanScanlator } from '../utils/scanlator';
 import {
   chapterNumberFromName,
   getDownloads,
@@ -39,7 +40,7 @@ function normalizeName(name: string): string {
 }
 
 function normalizeScanlator(scanlator?: string): string {
-  return (scanlator ?? '').trim().toLowerCase();
+  return cleanScanlator(scanlator).toLowerCase();
 }
 
 function chapterNumber(chapter: ChapterDto): number {
@@ -50,29 +51,39 @@ function numberFor(name: string, number?: number): number {
   return number != null && number >= 0 ? number : chapterNumberFromName(name);
 }
 
-function pickCandidate(ref: ChapterRef, candidates: readonly ChapterDto[]): ChapterDto | undefined {
+function pickCandidate(ref: ChapterRef, chapters: readonly ChapterDto[]): ChapterDto | undefined {
+  // Another group's copy of a chapter is a different chapter, even when it's
+  // the only one left with that number. Groups only rule a chapter out when
+  // both sides name one.
+  const group = normalizeScanlator(ref.scanlator);
+  const sameGroupOrUnknown = (chapter: ChapterDto): boolean => {
+    const other = normalizeScanlator(chapter.scanlator);
+    return !group || !other || other === group;
+  };
   const sameNumberOrUnknown = (chapter: ChapterDto): boolean => {
     const n = chapterNumber(chapter);
     return ref.number < 0 || n < 0 || n === ref.number;
   };
 
-  const byName = candidates.filter(
+  const byName = chapters.filter(
     chapter =>
-      sameNumberOrUnknown(chapter) && normalizeName(chapter.name) === normalizeName(ref.name),
+      sameNumberOrUnknown(chapter) &&
+      normalizeName(chapter.name) === normalizeName(ref.name) &&
+      sameGroupOrUnknown(chapter),
   );
   if (byName.length === 1) return byName[0];
   if (byName.length > 1) {
-    const scanlator = normalizeScanlator(ref.scanlator);
-    const narrowed = byName.filter(c => normalizeScanlator(c.scanlator) === scanlator);
+    const narrowed = byName.filter(c => normalizeScanlator(c.scanlator) === group);
     if (narrowed.length === 1) return narrowed[0];
   }
 
   if (ref.number >= 0) {
-    const byNumber = candidates.filter(chapter => chapterNumber(chapter) === ref.number);
+    const byNumber = chapters.filter(
+      chapter => chapterNumber(chapter) === ref.number && sameGroupOrUnknown(chapter),
+    );
     if (byNumber.length === 1) return byNumber[0];
     if (byNumber.length > 1) {
-      const scanlator = normalizeScanlator(ref.scanlator);
-      const narrowed = byNumber.filter(c => normalizeScanlator(c.scanlator) === scanlator);
+      const narrowed = byNumber.filter(c => normalizeScanlator(c.scanlator) === group);
       if (narrowed.length === 1) return narrowed[0];
     }
   }
@@ -82,7 +93,9 @@ function pickCandidate(ref: ChapterRef, candidates: readonly ChapterDto[]): Chap
 /**
  * Matches stale local entries to current chapters. A chapter only matches by
  * name/number when there's exactly one plausible candidate; ambiguous matches
- * are skipped rather than misattributing a download or read state.
+ * are skipped rather than misattributing a download or read state. Chapters in
+ * `claimedUrls` still count as candidates: leaving them out made another
+ * group's copy look like the only match once the right one was downloaded.
  */
 export function planChapterUrlRemaps(
   refs: readonly ChapterRef[],
@@ -91,17 +104,16 @@ export function planChapterUrlRemaps(
 ): ChapterUrlRemap[] {
   if (chapters.length === 0) return [];
   const liveUrls = new Set(chapters.map(c => c.url));
-  const candidates = chapters.filter(c => !claimedUrls.has(c.url));
+  const taken = new Set(claimedUrls);
   const remaps: ChapterUrlRemap[] = [];
   const seen = new Set<string>();
   for (const ref of refs) {
     if (liveUrls.has(ref.url) || seen.has(ref.url)) continue;
     seen.add(ref.url);
-    const chapter = pickCandidate(ref, candidates);
-    if (!chapter) continue;
+    const chapter = pickCandidate(ref, chapters);
+    if (!chapter || taken.has(chapter.url)) continue;
+    taken.add(chapter.url);
     remaps.push({ from: ref.url, to: chapter.url, chapter });
-    const idx = candidates.indexOf(chapter);
-    if (idx >= 0) candidates.splice(idx, 1);
   }
   return remaps;
 }
