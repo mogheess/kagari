@@ -30,6 +30,7 @@ import { FilterSheet } from '../components/FilterSheet';
 import { countChanged } from '../sources/filters';
 import { usePinnedSources } from '../sources/pinned';
 import { useSourceHealth, unhealthyIds, recordSourceResult } from '../sources/sourceHealth';
+import { sourcesThatClosedTheApp } from '../sources/extensionCrashes';
 import { useDiscoverIntent, type BrowseMode } from '../sources/discoverIntent';
 import { langLabel } from '../utils/lang';
 import { needsHumanCheck } from '../engine/errors';
@@ -95,9 +96,13 @@ export function DiscoverScreen() {
   // reopens on the user's last choice instead of resetting to a smart default.
   useEffect(() => {
     let alive = true;
-    sourceStore.load().then(saved => {
+    Promise.all([sourceStore.load(), sourcesThatClosedTheApp()]).then(([saved, closedTheApp]) => {
       if (!alive) return;
-      if (saved?.sourceId) {
+      if (saved?.sourceId && closedTheApp.has(saved.sourceId)) {
+        // Opening on it again could close the app on every launch. Forgotten
+        // for good, not just this once; it can still be picked by hand.
+        sourceStore.save({ sourceId: '', browse: saved.browse });
+      } else if (saved?.sourceId) {
         userPicked.current = true;
         setSourceId(saved.sourceId);
         if (saved.browse) setBrowse(saved.browse);

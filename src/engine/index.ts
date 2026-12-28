@@ -69,6 +69,8 @@ function createUnavailableEngine(): Engine {
     setDownloadActivity: () => Promise.resolve(),
     onDownloadsPauseRequested: () => () => {},
     takeBackgroundUpdates: () => Promise.resolve({ updates: [], snapshots: {} }),
+    takeExtensionCrashes: () => Promise.resolve([]),
+    onExtensionCrash: () => () => {},
     openInWebView: reject,
     clearCookies: reject,
     clearWebViewData: reject,

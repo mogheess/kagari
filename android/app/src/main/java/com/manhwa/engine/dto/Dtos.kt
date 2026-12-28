@@ -201,3 +201,12 @@ data class ChapterKeyDto(
     val sourceId: String,
     val chapterUrl: String,
 )
+
+/** An exception an extension let loose on work it started itself. */
+@Serializable
+data class ExtensionCrashDto(
+    val pkg: String,
+    val message: String,
+    /** It closed the app; otherwise the app carried on. */
+    val fatal: Boolean,
+)

@@ -96,6 +96,14 @@ export interface BackgroundInboxDto {
   snapshots: Record<string, string[]>;
 }
 
+/** An exception an extension let loose on work it started itself. */
+export interface ExtensionCrashDto {
+  pkg: string;
+  message: string;
+  /** It closed the app; otherwise the app carried on. */
+  fatal: boolean;
+}
+
 /** Titles related to one manga, as far as its source can tell. */
 export interface RelatedMangaDto {
   /** The source's own related list, or null when it doesn't provide one. */
@@ -459,6 +467,10 @@ export interface Engine {
   onDownloadsPauseRequested(listener: () => void): () => void;
   /** What background checks found since last asked; empties it. */
   takeBackgroundUpdates(): Promise<BackgroundInboxDto>;
+  /** Extension crashes since last asked, the last run's included; empties the list. */
+  takeExtensionCrashes(): Promise<ExtensionCrashDto[]>;
+  /** An extension crashed (see takeExtensionCrashes). Returns an unsubscribe. */
+  onExtensionCrash(listener: () => void): () => void;
 
   // device
   /** The phone's languages as BCP 47 tags, preferred first. Empty when unknown. */

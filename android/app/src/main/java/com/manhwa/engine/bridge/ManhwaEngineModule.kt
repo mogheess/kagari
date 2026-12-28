@@ -20,6 +20,7 @@ import com.manhwa.engine.dto.DownloadMetaDto
 import com.manhwa.engine.dto.PageDto
 import com.manhwa.engine.dto.StorageLocationDto
 import com.manhwa.engine.dto.TierListExportDto
+import com.manhwa.engine.loader.ExtensionCrashGuard
 import com.manhwa.engine.repo.ApkInstaller
 import com.manhwa.engine.repo.RepoManager
 import com.manhwa.engine.web.SourceWebViewActivity
@@ -62,6 +63,7 @@ class ManhwaEngineModule(
         reactContext.addActivityEventListener(this)
         // Pause on the download notification goes to the JS queue, which owns it.
         DownloadService.pauseListener = { reactContext.emitDeviceEvent(DOWNLOADS_PAUSE_EVENT) }
+        ExtensionCrashGuard.listener = { reactContext.emitDeviceEvent(EXTENSION_CRASH_EVENT) }
     }
 
     override fun getName(): String = NAME
@@ -83,6 +85,12 @@ class ManhwaEngineModule(
     fun reload(promise: Promise) = resolve(promise) {
         facade.reload()
         ""
+    }
+
+    /** Extension crashes since last asked (JSON), the last run's included. */
+    @ReactMethod
+    fun takeExtensionCrashes(promise: Promise) = resolve(promise) {
+        json.encodeToString(ExtensionCrashGuard.take(reactContext))
     }
 
     /**
@@ -595,6 +603,8 @@ class ManhwaEngineModule(
         const val NAME = "ManhwaEngine"
         /** Emitted when Pause is tapped on the download notification. */
         const val DOWNLOADS_PAUSE_EVENT = "KagariDownloadsPause"
+        /** Emitted when an extension crashed; `takeExtensionCrashes` has the details. */
+        const val EXTENSION_CRASH_EVENT = "KagariExtensionCrash"
         private const val PICK_BACKUP_REQUEST = 0xBAC0
         private const val PICK_STORAGE_REQUEST = 0xBAC1
         private const val WEBVIEW_REQUEST = 0xBAC2
