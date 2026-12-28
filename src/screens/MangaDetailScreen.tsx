@@ -16,6 +16,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
+import Clipboard from '@react-native-clipboard/clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSources, useSourcesLoaded } from '../sources/sourcesStore';
 import { needsHumanCheck } from '../engine/errors';
@@ -27,6 +28,7 @@ import { getEngine } from '../engine';
 import { peekManga, loadMangaDetails, loadChapters, invalidateManga } from '../engine/mangaCache';
 import { Icon, type IconName } from '../components/Icon';
 import { Skeleton } from '../components/Skeleton';
+import { Markdown } from '../components/Markdown';
 import { RemoteImage } from '../components/RemoteImage';
 import { CategoryAssignSheet } from '../components/CategoryAssignSheet';
 import { SourcePickerSheet } from '../components/SourcePickerSheet';
@@ -809,9 +811,21 @@ export function MangaDetailScreen() {
                 <Skeleton width={108} height={158} radius={12} />
               )}
               <View style={styles.headerMeta}>
-                <Text numberOfLines={3} style={[theme.typography.title, { color: theme.colors.text }]}>
-                  {manga?.title ?? 'Loading\u2026'}
-                </Text>
+                <Pressable
+                  onPress={() => {
+                    if (!manga?.title) return;
+                    Clipboard.setString(manga.title);
+                    notify('Title copied to clipboard');
+                  }}
+                  disabled={!manga?.title}
+                  accessibilityRole="button"
+                  accessibilityHint="Copies the title to the clipboard"
+                  style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+                >
+                  <Text numberOfLines={3} style={[theme.typography.title, { color: theme.colors.text }]}>
+                    {manga?.title ?? 'Loading\u2026'}
+                  </Text>
+                </Pressable>
                 {manga?.author ? (
                   <Text style={{ color: theme.colors.textMuted, marginTop: 4 }}>{manga.author}</Text>
                 ) : null}
@@ -901,12 +915,11 @@ export function MangaDetailScreen() {
             {/* Description */}
             {manga?.description ? (
               <Pressable onPress={() => setExpanded(e => !e)} style={styles.descWrap}>
-                <Text
+                <Markdown
+                  text={manga.description}
                   numberOfLines={expanded ? undefined : 3}
-                  style={[theme.typography.body, { color: theme.colors.textMuted }]}
-                >
-                  {manga.description}
-                </Text>
+                  style={{ color: theme.colors.textMuted }}
+                />
                 <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={16} color={theme.colors.textFaint} />
               </Pressable>
             ) : null}
