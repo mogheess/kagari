@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Alert,
   AppState,
+  ScrollView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -26,7 +27,12 @@ import {
 } from '../sources/extensionUpdates';
 import type { AvailableExtensionDto, ExtensionDto, RepoDto } from '../engine/types';
 import { usePreferredLanguages } from '../sources/languageOrder';
-import { languageRank } from '../utils/lang';
+import {
+  partitionLanguages,
+  useFavoriteLanguages,
+  useLanguageFilterMode,
+} from '../sources/favoriteLanguages';
+import { langLabel, languageRank } from '../utils/lang';
 
 type Tab = 'browse' | 'installed';
 
@@ -314,6 +320,8 @@ export function ExtensionsScreen() {
 
   // Language chips: the reader's languages first, then the most common.
   const preferred = usePreferredLanguages();
+  const favoriteLangs = useFavoriteLanguages();
+  const languageMode = useLanguageFilterMode();
   const languages = useMemo(() => {
     const counts = new Map<string, number>();
     for (const e of available) counts.set(e.lang, (counts.get(e.lang) ?? 0) + 1);
@@ -325,14 +333,83 @@ export function ExtensionsScreen() {
       .map(([code]) => code);
   }, [available, preferred]);
 
+  const languageGroups = useMemo(
+    () => partitionLanguages(languages, favoriteLangs, languageMode),
+    [languages, favoriteLangs, languageMode],
+  );
+  const visibleLanguages = useMemo(
+    () => [...languageGroups.favorites, ...languageGroups.rest],
+    [languageGroups],
+  );
+  const activeLang = lang && visibleLanguages.includes(lang) ? lang : '';
+
+  useEffect(() => {
+    if (lang && !visibleLanguages.includes(lang)) setLang('');
+  }, [lang, visibleLanguages]);
+
   const filtered = useMemo(() => {
     return available.filter(e => {
-      if (lang && e.lang !== lang) return false;
+      if (activeLang && e.lang !== activeLang) return false;
       if (!debounced) return true;
       if (e.name.toLowerCase().includes(debounced)) return true;
       return e.sources.some(s => s.name.toLowerCase().includes(debounced));
     });
-  }, [available, lang, debounced]);
+  }, [available, activeLang, debounced]);
+
+  const renderLangChip = (
+    key: string,
+    label: string,
+    active: boolean,
+    onPress: () => void,
+  ) => (
+    <Pressable
+      key={key}
+      onPress={onPress}
+      style={[
+        styles.langChip,
+        {
+          backgroundColor: active ? theme.colors.accent : theme.colors.surface,
+          borderColor: active ? theme.colors.accent : theme.colors.border,
+        },
+      ]}
+    >
+      <Text
+        style={[
+          styles.langChipLabel,
+          { color: active ? theme.colors.onAccent : theme.colors.textMuted },
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+
+  const languageSections: { key: string; chips: React.ReactNode[] }[] = [];
+  if (languageGroups.showAll) {
+    languageSections.push({
+      key: 'all',
+      chips: [renderLangChip('all', 'All', !activeLang, () => setLang(''))],
+    });
+  }
+  if (languageGroups.favorites.length > 0) {
+    languageSections.push({
+      key: 'favorites',
+      chips: languageGroups.favorites.map(code => {
+        const active = code === activeLang;
+        return renderLangChip(`lang-${code}`, langLabel(code), active, () =>
+          setLang(active && !languageGroups.showAll ? '' : code),
+        );
+      }),
+    });
+  }
+  if (languageGroups.rest.length > 0) {
+    languageSections.push({
+      key: 'rest',
+      chips: languageGroups.rest.map(code =>
+        renderLangChip(`lang-${code}`, langLabel(code), code === activeLang, () => setLang(code)),
+      ),
+    });
+  }
 
   const renderHeader = () => (
     <View>
@@ -465,39 +542,23 @@ export function ExtensionsScreen() {
           </View>
 
           {languages.length > 0 && (
-            <FlatList
+            <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              data={['', ...languages]}
-              keyExtractor={c => (c === '' ? '__all__' : c)}
-              contentContainerStyle={{ gap: 8, paddingVertical: 14 }}
-              renderItem={({ item }) => {
-                const active = item === lang;
-                const label = item === '' ? 'All' : item === 'all' ? 'Multi' : item.toUpperCase();
-                return (
-                  <Pressable
-                    onPress={() => setLang(item)}
-                    style={[
-                      styles.langChip,
-                      {
-                        backgroundColor: active ? theme.colors.accent : theme.colors.surface,
-                        borderColor: active ? theme.colors.accent : theme.colors.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        color: active ? theme.colors.onAccent : theme.colors.textMuted,
-                        fontWeight: '600',
-                        fontSize: 12.5,
-                      }}
-                    >
-                      {label}
-                    </Text>
-                  </Pressable>
-                );
-              }}
-            />
+              contentContainerStyle={styles.langRow}
+              keyboardShouldPersistTaps="handled"
+            >
+              {languageSections.map((section, index) => (
+                <React.Fragment key={section.key}>
+                  {index > 0 ? (
+                    <View
+                      style={[styles.langSeparator, { backgroundColor: theme.colors.border }]}
+                    />
+                  ) : null}
+                  {section.chips}
+                </React.Fragment>
+              ))}
+            </ScrollView>
           )}
 
           {repoError ? (
@@ -786,11 +847,25 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  langRow: {
+    gap: 8,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
   langChip: {
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  langChipLabel: {
+    fontWeight: '600',
+    fontSize: 12.5,
+  },
+  langSeparator: {
+    width: 1,
+    height: 20,
+    marginHorizontal: 2,
   },
   notice: {
     flexDirection: 'row',
