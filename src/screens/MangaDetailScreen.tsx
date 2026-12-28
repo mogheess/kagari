@@ -69,6 +69,7 @@ import {
   useHiddenScanlators,
   withoutHiddenScanlators,
 } from '../library/scanlatorFilters';
+import { setOldestFirst, useOldestFirst } from '../library/chapterSort';
 import type { MangaDto, ChapterDto } from '../engine/types';
 
 function notify(message: string): void {
@@ -128,7 +129,7 @@ export function MangaDetailScreen() {
   const [expanded, setExpanded] = useState(false);
   const [catSheet, setCatSheet] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [sortAsc, setSortAsc] = useState(false);
+  const sortAsc = useOldestFirst(params.sourceId, params.mangaUrl);
   const [sourceSheet, setSourceSheet] = useState(false);
   const [migratePick, setMigratePick] = useState(false);
   const [migrating, setMigrating] = useState(false);
@@ -942,7 +943,7 @@ export function MangaDetailScreen() {
                   <Icon name="download" size={17} color={theme.colors.textMuted} />
                 </Pressable>
                 <Pressable
-                  onPress={() => setSortAsc(a => !a)}
+                  onPress={() => setOldestFirst(params.sourceId, params.mangaUrl, !sortAsc)}
                   hitSlop={8}
                   disabled={!chapters?.length}
                   style={styles.sortBtn}

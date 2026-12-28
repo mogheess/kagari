@@ -303,7 +303,8 @@ newest value. Write through it rather than calling `setItem` on a store's key.
 - Others follow the same pattern: `history.ts`, `chapterProgress.ts` (per-chapter
   read flag + last page), `downloads.ts`, `libraryUpdates.ts`, `tierLists.ts`,
   `collections.ts` (library view), `storageLocation.ts`,
-  `scanlatorFilters.ts` (hidden scan groups per title),
+  `scanlatorFilters.ts` (hidden scan groups per title), `chapterSort.ts`
+  (titles listed oldest first),
   `src/sources/` (`pinned`, `languageFilter`, `sourceHealth`), `src/reader/readerSettings.ts`,
   and the theme/appearance prefs in `ThemeProvider`. `src/engine/mangaCache.ts`
   is a persisted LRU of recent details + chapter lists so revisits open instantly.
@@ -360,7 +361,8 @@ When you add a new persisted store, follow the favorites pattern (in-memory stat
   title came from** with a **Migrate** action (`src/library/migrate.ts` — moves a
   title to another source and carries over history; prompts on a duplicate).
   **Resume** jumps to where you left off (`src/library/chapterProgress.ts`), and
-  chapters can be sorted **newest/oldest first**. When the chapters come from
+  chapters can be sorted **newest/oldest first**, remembered per title
+  (`src/library/chapterSort.ts`). When the chapters come from
   more than one scan group, a row of group chips (name + count) under the
   header hides or shows each group, saved per title
   (`src/library/scanlatorFilters.ts`); hidden groups leave the list, Resume,
