@@ -101,7 +101,7 @@ export function LanguageFilterRow({ sources }: { sources: SourceDto[] }) {
     sections.push({
       key: 'favorites',
       chips: groups.favorites.map(l =>
-        chip(l, langLabel(l), isLanguageEnabled(l, enabled), () => pressLanguage(l)),
+        chip(`lang-${l}`, langLabel(l), isLanguageEnabled(l, enabled), () => pressLanguage(l)),
       ),
     });
   }
@@ -109,7 +109,7 @@ export function LanguageFilterRow({ sources }: { sources: SourceDto[] }) {
     sections.push({
       key: 'rest',
       chips: groups.rest.map(l =>
-        chip(l, langLabel(l), isLanguageEnabled(l, enabled), () => pressLanguage(l)),
+        chip(`lang-${l}`, langLabel(l), isLanguageEnabled(l, enabled), () => pressLanguage(l)),
       ),
     });
   }

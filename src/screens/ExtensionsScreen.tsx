@@ -396,7 +396,7 @@ export function ExtensionsScreen() {
       key: 'favorites',
       chips: languageGroups.favorites.map(code => {
         const active = code === activeLang;
-        return renderLangChip(code, langLabel(code), active, () =>
+        return renderLangChip(`lang-${code}`, langLabel(code), active, () =>
           setLang(active && !languageGroups.showAll ? '' : code),
         );
       }),
@@ -406,7 +406,7 @@ export function ExtensionsScreen() {
     languageSections.push({
       key: 'rest',
       chips: languageGroups.rest.map(code =>
-        renderLangChip(code, langLabel(code), code === activeLang, () => setLang(code)),
+        renderLangChip(`lang-${code}`, langLabel(code), code === activeLang, () => setLang(code)),
       ),
     });
   }
