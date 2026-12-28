@@ -123,6 +123,8 @@ class ExtensionLoader(
             emptyList()
         } else {
             val classLoader = ChildFirstPathClassLoader(appInfo.sourceDir, null, context.classLoader)
+            // Before its code runs: sources can start work as they're created.
+            ExtensionCrashGuard.track(pkgInfo.packageName, classLoader)
             val loaded = classList.flatMap { instantiate(classLoader, it) }
             Log.i(TAG, "Instantiated ${loaded.size} source(s) from ${pkgInfo.packageName}")
             loaded

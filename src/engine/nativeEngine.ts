@@ -14,6 +14,7 @@ import type {
   MangaDto,
   MangasPageDto,
   BackgroundInboxDto,
+  ExtensionCrashDto,
   RelatedMangaDto,
   ChapterDto,
   PageDto,
@@ -78,6 +79,7 @@ interface ManhwaEngineNative {
   setKeepScreenOn(enabled: boolean): Promise<void>;
   setBackgroundUpdates(intervalHours: number, wifiOnly: boolean, chargingOnly: boolean): Promise<string>;
   takeBackgroundUpdates(): Promise<string>;
+  takeExtensionCrashes(): Promise<string>;
   setDownloadActivity?(activityJson: string | null): Promise<string>;
   exportMihonBackup(requestJson: string, fileName: string): Promise<string>;
   shareBackup(uri: string, fileName: string): Promise<void>;
@@ -299,6 +301,14 @@ export function createNativeEngine(): Engine | null {
     async takeBackgroundUpdates() {
       if (typeof Native.takeBackgroundUpdates !== 'function') return { updates: [], snapshots: {} };
       return parse<BackgroundInboxDto>(await Native.takeBackgroundUpdates());
+    },
+    async takeExtensionCrashes() {
+      if (typeof Native.takeExtensionCrashes !== 'function') return [];
+      return parse<ExtensionCrashDto[]>(await Native.takeExtensionCrashes());
+    },
+    onExtensionCrash(listener) {
+      const sub = DeviceEventEmitter.addListener('KagariExtensionCrash', listener);
+      return () => sub.remove();
     },
     async getDeviceLanguages() {
       if (typeof Native.getDeviceLanguages !== 'function') return [];

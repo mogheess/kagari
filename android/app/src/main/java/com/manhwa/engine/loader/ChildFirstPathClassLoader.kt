@@ -55,6 +55,11 @@ class ChildFirstPathClassLoader(
         return c
     }
 
+    /** Whether a class of this name was loaded from this extension, not from the app or Android. */
+    fun hasDefined(name: String): Boolean =
+        // Throws for a class that failed to load, which then never ran either.
+        runCatching { findLoadedClass(name)?.classLoader === this }.getOrDefault(false)
+
     override fun getResource(name: String?): URL? {
         return systemClassLoader?.getResource(name)
             ?: findResource(name)

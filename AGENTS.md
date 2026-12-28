@@ -118,6 +118,13 @@ classloader). So the host must *provide* that runtime. We vendor it under
 - `EngineInjektModule.kt`: registers Injekt singletons (`Application`,
   `NetworkHelper`, `Json`, `ProtoBuf`) that extensions expect via
   `uy.kohesive.injekt`.
+- `loader/ExtensionCrashGuard`: the default uncaught-exception handler. An
+  exception on a coroutine, thread or main-thread post an extension started
+  itself has no caller to catch it and used to kill the app. The guard asks the
+  extensions' class loaders whose code it came from; if it's an extension's, it
+  logs it, marks the source failed (`src/sources/extensionCrashes.ts`) and
+  carries on. What it can't contain still closes the app, and Discover then
+  doesn't reopen on that source. The app's own crashes pass through.
 - `loader/`: `ExtensionLoader` (discovers/loads APKs, accepts lib versions
   `1.4` to `1.6`, reads `tachiyomix.contentWarning` before the legacy `nsfw`
   flag, loads only trusted ones), `ChildFirstPathClassLoader`,

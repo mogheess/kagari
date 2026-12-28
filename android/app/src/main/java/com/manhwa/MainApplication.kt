@@ -10,6 +10,7 @@ import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.manhwa.engine.EngineInjektModule
 import com.manhwa.engine.bridge.ManhwaEnginePackage
+import com.manhwa.engine.loader.ExtensionCrashGuard
 import eu.kanade.tachiyomi.network.interceptor.WebViewActivityHolder
 import uy.kohesive.injekt.Injekt
 
@@ -28,6 +29,8 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    // Before anything can load an extension, the closed-app check included.
+    ExtensionCrashGuard.install(this)
     // Track the foreground Activity so the Cloudflare interceptor can attach its
     // solver WebView to a live window (a detached WebView can't run the managed
     // challenge JS).
