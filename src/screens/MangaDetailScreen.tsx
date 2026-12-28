@@ -60,6 +60,7 @@ import {
 } from '../library/downloads';
 import { offerToAddToLibrary } from '../library/downloadsLibrary';
 import { reconcileChapterUrls } from '../library/chapterReconcile';
+import { withDroppedDownloads } from '../library/droppedChapters';
 import { FastScroller, type FastScrollerHandle } from '../components/FastScroller';
 import { BottomSheet } from '../components/BottomSheet';
 import type { RootStackParamList } from '../navigation/types';
@@ -231,25 +232,50 @@ export function MangaDetailScreen() {
   // list chapters (offline, blocked, or its extension isn't installed) the
   // downloaded ones stand in, so they stay readable, in order, without it.
   const allDownloads = useDownloads();
-  useEffect(() => {
-    if (!liveChapters || liveChapters.length === 0) return;
-    reconcileChapterUrls(params.sourceId, params.mangaUrl, liveChapters).catch(() => {});
-  }, [liveChapters, params.sourceId, params.mangaUrl]);
   const downloadedHere = useMemo(
     () => downloadedChapterList(allDownloads, params.sourceId, params.mangaUrl),
     [allDownloads, params.sourceId, params.mangaUrl],
   );
+  // The list whose renamed chapters have been matched to their downloads.
+  const [reconciled, setReconciled] = useState<ChapterDto[] | null>(null);
+  useEffect(() => {
+    if (!liveChapters) return;
+    let active = true;
+    reconcileChapterUrls(params.sourceId, params.mangaUrl, liveChapters)
+      .catch(() => 0)
+      .then(() => {
+        if (active) setReconciled(liveChapters);
+      });
+    return () => {
+      active = false;
+    };
+    // Again as downloads finish: one still running is left alone until then.
+  }, [liveChapters, params.sourceId, params.mangaUrl, downloadedHere.length]);
   const downloadedUrls = useMemo(() => new Set(downloadedHere.map(c => c.url)), [downloadedHere]);
   const offlineOnly =
     !liveChapters && (!!chaptersError || sourceMissing) && downloadedHere.length > 0;
-  const chapters = liveChapters ?? (offlineOnly ? downloadedHere : undefined);
+  const listedChapters = liveChapters ?? (offlineOnly ? downloadedHere : undefined);
+  // Downloads the source no longer lists keep their row. Only once renamed
+  // chapters are matched: until then their downloads look dropped too.
+  const {
+    chapters,
+    dropped,
+    superseded,
+  } = useMemo(
+    () =>
+      withDroppedDownloads(
+        listedChapters ?? [],
+        liveChapters && reconciled === liveChapters ? downloadedHere : [],
+      ),
+    [listedChapters, liveChapters, reconciled, downloadedHere],
+  );
   // Groups hidden on this title leave every list below except migration,
-  // which carries the whole title over.
+  // which carries over the whole title as the source lists it.
   const hiddenGroups = useHiddenScanlators(params.sourceId, params.mangaUrl);
-  const groups = useMemo(() => scanlatorGroups(chapters ?? []), [chapters]);
+  const groups = useMemo(() => scanlatorGroups(chapters), [chapters]);
   const groupChapters = useMemo(
-    () => (chapters ? withoutHiddenScanlators(chapters, hiddenGroups) : undefined),
-    [chapters, hiddenGroups],
+    () => (listedChapters ? withoutHiddenScanlators(chapters, hiddenGroups) : undefined),
+    [listedChapters, chapters, hiddenGroups],
   );
   const [downloadedOnly, setDownloadedOnly] = useState(false);
   const filterDownloaded = downloadedOnly && !offlineOnly && downloadedHere.length > 0;
@@ -270,9 +296,15 @@ export function MangaDetailScreen() {
     () => (sortAsc ? [...filteredChapters].reverse() : filteredChapters),
     [filteredChapters, sortAsc],
   );
+  // An old copy of a chapter that's still listed isn't one to go back to.
   const resume = useMemo(
-    () => pickResume(groupChapters ?? [], progressMap, params.sourceId),
-    [groupChapters, progressMap, params.sourceId],
+    () =>
+      pickResume(
+        (groupChapters ?? []).filter(c => !superseded.has(c.url)),
+        progressMap,
+        params.sourceId,
+      ),
+    [groupChapters, superseded, progressMap, params.sourceId],
   );
 
   /** Chapters with no read flag, in source (newest-first) order. */
@@ -523,7 +555,7 @@ export function MangaDetailScreen() {
         } catch {
           toChapters = [];
         }
-        const plan = planMigration(fromManga, chapters ?? [], match);
+        const plan = planMigration(fromManga, listedChapters ?? [], match);
         if (!plan.hasData) {
           navigation.push('MangaDetail', {
             sourceId: picked.sourceId,
@@ -539,7 +571,7 @@ export function MangaDetailScreen() {
         setMigrating(false);
       }
     },
-    [migrateResults, manga, chapters, navigation],
+    [migrateResults, manga, listedChapters, navigation],
   );
 
   const confirmMigrate = useCallback(
@@ -549,7 +581,7 @@ export function MangaDetailScreen() {
       const summary = migrateManga({
         from: manga,
         to: target.to,
-        fromChapters: chapters ?? [],
+        fromChapters: listedChapters ?? [],
         toChapters: target.toChapters,
         replace,
       });
@@ -565,7 +597,7 @@ export function MangaDetailScreen() {
         preview: target.to,
       });
     },
-    [migrateTarget, manga, chapters, navigation],
+    [migrateTarget, manga, listedChapters, navigation],
   );
 
   // Adds the current title to the library, but first checks whether the same
@@ -634,7 +666,7 @@ export function MangaDetailScreen() {
           from: favoriteToManga(existing),
           to: manga,
           fromChapters,
-          toChapters: chapters ?? [],
+          toChapters: listedChapters ?? [],
           replace: true,
         });
         const bits: string[] = [];
@@ -647,7 +679,7 @@ export function MangaDetailScreen() {
         setMigrating(false);
       }
     },
-    [manga, chapters],
+    [manga, listedChapters],
   );
 
   // Rows get stable handlers so a selection change only re-renders the rows
@@ -687,15 +719,16 @@ export function MangaDetailScreen() {
         picked={selected.has(item.url)}
         selecting={selecting}
         manga={manga}
+        dropped={dropped.has(item.url)}
         onPress={onRowPress}
         onLongPress={onRowLongPress}
       />
     ),
-    [progressMap, params.sourceId, selected, selecting, manga, onRowPress, onRowLongPress, onFirstRowLayout],
+    [progressMap, params.sourceId, selected, selecting, manga, dropped, onRowPress, onRowLongPress, onFirstRowLayout],
   );
   const rowExtra = useMemo(
-    () => ({ progressMap, selected, manga }),
-    [progressMap, selected, manga],
+    () => ({ progressMap, selected, manga, dropped }),
+    [progressMap, selected, manga, dropped],
   );
 
   return (
@@ -903,7 +936,7 @@ export function MangaDetailScreen() {
             <View style={styles.chaptersHeader}>
               <Text style={[theme.typography.heading, { color: theme.colors.text }]}>
                 Chapters
-                {chapters ? ` (${displayedChapters.length})` : ''}
+                {listedChapters ? ` (${displayedChapters.length})` : ''}
               </Text>
               <View style={styles.chapterHeaderActions}>
                 {downloadedHere.length > 0 && !offlineOnly ? (
@@ -941,7 +974,7 @@ export function MangaDetailScreen() {
                 <Pressable
                   onPress={() => setBulkSheet(true)}
                   hitSlop={8}
-                  disabled={!chapters?.length}
+                  disabled={chapters.length === 0}
                   style={styles.sortBtn}
                 >
                   <Icon name="download" size={17} color={theme.colors.textMuted} />
@@ -949,7 +982,7 @@ export function MangaDetailScreen() {
                 <Pressable
                   onPress={() => setSortAsc(a => !a)}
                   hitSlop={8}
-                  disabled={!chapters?.length}
+                  disabled={chapters.length === 0}
                   style={styles.sortBtn}
                 >
                   <Text style={{ color: theme.colors.textMuted, fontSize: 12.5, fontWeight: '700' }}>
@@ -1005,7 +1038,7 @@ export function MangaDetailScreen() {
           </View>
         }
         ListEmptyComponent={
-          !chapters && chaptersLoading ? (
+          !listedChapters && chaptersLoading ? (
             <>
               {Array.from({ length: 6 }).map((_, i) => (
                 <View key={i} style={{ paddingHorizontal: theme.spacing.lg, paddingVertical: 12 }}>
@@ -1714,6 +1747,7 @@ const ChapterRow = React.memo(function ChapterRow({
   picked,
   selecting,
   manga,
+  dropped,
   onPress,
   onLongPress,
   onLayout,
@@ -1724,6 +1758,8 @@ const ChapterRow = React.memo(function ChapterRow({
   picked: boolean;
   selecting: boolean;
   manga: MangaDto | undefined;
+  /** Downloaded, but the source doesn't list it any more. */
+  dropped: boolean;
   onPress: (ch: ChapterDto) => void;
   onLongPress: (ch: ChapterDto) => void;
 }) {
@@ -1776,6 +1812,7 @@ const ChapterRow = React.memo(function ChapterRow({
           <Text numberOfLines={1} style={[styles.chapterMetaText, { color: theme.colors.textFaint }]}>
             {formatDate(ch.dateUpload)}
             {scanlator ? `  \u00B7  ${scanlator}` : ''}
+            {dropped ? '  \u00B7  No longer on source' : ''}
           </Text>
           {inProgress && prog ? (
             <Text style={[styles.chapterProgress, { color: theme.colors.accent }]}>
