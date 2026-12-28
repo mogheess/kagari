@@ -22,6 +22,7 @@ import {
   scanlatorFiltersReady,
   withoutHiddenScanlators,
 } from './scanlatorFilters';
+import { onlyNewChapters, rememberChapters, type KnownChapters } from './knownChapters';
 import type { ChapterDto, Engine, MangaDto, MangaStatus } from '../engine/types';
 
 export interface LibraryUpdate {
@@ -53,6 +54,7 @@ interface UpdatesMeta {
 
 const feedStore = makePersistence<LibraryUpdate[]>('@kagari/libraryUpdates/v1');
 const snapStore = makePersistence<Record<string, string[]>>('@kagari/librarySnapshots/v1');
+const knownStore = makePersistence<Record<string, KnownChapters>>('@kagari/libraryKnownChapters/v1');
 const metaStore = makePersistence<UpdatesMeta>('@kagari/libraryUpdates-meta/v1');
 
 /** Don't auto-rescan more than once per this window (manual checks pass force). */
@@ -66,6 +68,7 @@ const SCAN_CONCURRENCY = 3;
 
 let feed: LibraryUpdate[] = [];
 let snapshots: Record<string, string[]> = {};
+let knownChapters: Record<string, KnownChapters> = {};
 let meta: UpdatesMeta = { lastChecked: 0, lastSeen: 0 };
 let checking = false;
 let pendingForce = false;
@@ -85,7 +88,12 @@ const hydrated = new Promise<void>(resolve => {
 });
 
 async function hydrate(): Promise<void> {
-  const [f, s, m] = await Promise.all([feedStore.load(), snapStore.load(), metaStore.load()]);
+  const [f, s, k, m] = await Promise.all([
+    feedStore.load(),
+    snapStore.load(),
+    knownStore.load(),
+    metaStore.load(),
+  ]);
   if (Array.isArray(f)) {
     // "Added to library" entries turned up hours after the add (on the next
     // scan) and said nothing the library doesn't, so they're gone.
@@ -93,6 +101,7 @@ async function hydrate(): Promise<void> {
     if (feed.length !== f.length) feedStore.save(feed);
   }
   if (s && typeof s === 'object') snapshots = s;
+  if (k && typeof k === 'object') knownChapters = k;
   if (m && typeof m === 'object') meta = { lastChecked: m.lastChecked ?? 0, lastSeen: m.lastSeen ?? 0 };
   emit();
   // Clean up anything left over from a title removed in a previous session.
@@ -124,10 +133,14 @@ function pruneRemovedFavorites(): void {
   for (const key of Object.keys(snapshots)) {
     if (!live.has(key)) {
       delete snapshots[key];
+      delete knownChapters[key];
       snapChanged = true;
     }
   }
-  if (snapChanged) snapStore.save(snapshots);
+  if (snapChanged) {
+    snapStore.save(snapshots);
+    knownStore.save(knownChapters);
+  }
 
   if (feedChanged) emit();
 }
@@ -230,6 +243,10 @@ export async function checkLibraryUpdates(engine: Engine, opts?: { force?: boole
 
       const prev = snapshots[key];
       snapshots[key] = mergedSnapshot(prev, chapters!);
+      // Missing for a title last checked before these were kept; that one
+      // check goes by links alone.
+      const prevChapters = knownChapters[key];
+      knownChapters[key] = rememberChapters(prevChapters, chapters!);
       snapChanged = true;
 
       // First time we've seen this manga: baseline silently so the backlog
@@ -241,7 +258,8 @@ export async function checkLibraryUpdates(engine: Engine, opts?: { force?: boole
       // every chapter, so showing the group again later doesn't flood.
       const known = new Set(prev);
       const shown = withoutHiddenScanlators(chapters!, getHiddenScanlators(f.sourceId, f.url));
-      const newChapters = shown.filter(c => !known.has(c.url));
+      const unseen = shown.filter(c => !known.has(c.url));
+      const newChapters = prevChapters ? onlyNewChapters(unseen, chapters!, prevChapters) : unseen;
       if (newChapters.length === 0) continue;
 
       const newest = newChapters.slice().sort(byNewest)[0];
@@ -266,7 +284,10 @@ export async function checkLibraryUpdates(engine: Engine, opts?: { force?: boole
       mergeFeed(found);
       feedStore.save(feed);
     }
-    if (snapChanged) snapStore.save(snapshots);
+    if (snapChanged) {
+      snapStore.save(snapshots);
+      knownStore.save(knownChapters);
+    }
     // A scan where every source failed (offline, all blocked) did no useful
     // work; don't throttle the next attempt for 6 hours on its account.
     if (anySuccess) {
