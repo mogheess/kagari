@@ -42,6 +42,11 @@ import {
   useBackgroundUpdateSettings,
 } from '../library/backgroundUpdates';
 import { notificationsAllowed, requestNotificationPermission } from '../app/notificationPermission';
+import {
+  LANGUAGE_FILTER_MODES,
+  useLanguageFilterMode,
+  useFavoriteLanguages,
+} from '../sources/favoriteLanguages';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 const TAB_BAR_SPACE = 110;
@@ -55,6 +60,11 @@ export function ProfileScreen() {
   const appUpdate = useAppUpdate();
   const extUpdates = useExtensionUpdates();
   const queue = useQueueCounts();
+  const favoriteLanguages = useFavoriteLanguages();
+  const languageFilterMode = useLanguageFilterMode();
+  const languageModeLabel =
+    LANGUAGE_FILTER_MODES.find(option => option.value === languageFilterMode)?.label ??
+    'All languages';
 
 
   return (
@@ -101,6 +111,20 @@ export function ProfileScreen() {
               .join(' \u00B7 ') || undefined
           }
           onPress={() => navigation.navigate('DownloadQueue')}
+        />
+
+        <Text style={[styles.sectionLabel, { color: theme.colors.textFaint, marginTop: 28 }]}>
+          LANGUAGES
+        </Text>
+        <Row
+          icon="globe"
+          label="Favorite languages"
+          hint={
+            favoriteLanguages.length > 0
+              ? `${favoriteLanguages.length} · ${languageModeLabel}`
+              : languageModeLabel
+          }
+          onPress={() => navigation.navigate('Languages')}
         />
 
         <Text style={[styles.sectionLabel, { color: theme.colors.textFaint, marginTop: 28 }]}>

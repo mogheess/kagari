@@ -314,7 +314,7 @@ newest value. Write through it rather than calling `setItem` on a store's key.
   `collections.ts` (library view), `storageLocation.ts`,
   `scanlatorFilters.ts` (hidden scan groups per title), `chapterSort.ts`
   (titles listed oldest first),
-  `src/sources/` (`pinned`, `languageFilter`, `sourceHealth`), `src/reader/readerSettings.ts`,
+  `src/sources/` (`pinned`, `languageFilter`, `favoriteLanguages`, `sourceHealth`), `src/reader/readerSettings.ts`,
   and the theme/appearance prefs in `ThemeProvider`. `src/engine/mangaCache.ts`
   is a persisted LRU of recent details + chapter lists so revisits open instantly.
 - **Chapter links can change.** Downloads, read marks and History are stored by
@@ -553,7 +553,9 @@ src/
                  history transfer), mihonImport / mihonExport (.tachibk),
                  tierLists
   sources/       sourcesStore (installed sources), pinned (global search),
-                 languageFilter, languageOrder (phone + enabled languages
+                 languageFilter, favoriteLanguages (ordered favorite languages
+                 + filter mode: all / all-favorites / favorites only),
+                 languageOrder (phone + enabled languages
                  first in every language list), sourceHealth, discoverIntent,
                  extensionUpdates (repo version diff)
   app/           version, appUpdate (GitHub release check), updatePrompt,
@@ -638,6 +640,9 @@ patches/                       patch-package patches (react-native-screens)
   enabled ones. The language filter chips use `usePhoneLanguages()` instead, so
   a chip doesn't jump away when tapped. `pickDefaultSource` and
   `sortSourcesForPicker` take the same list. Don't hardcode English first.
+  Favorite languages (`favoriteLanguages.ts`, managed in Profile → Languages)
+  lead the filter rows in the user's order, separated from the rest; the saved
+  filter mode decides whether `All` and the rest of the languages are shown.
 - **Empty states are required.** Zero-content screens render a friendly prompt
   that routes to **Extensions** (see `HomeScreen`/`DiscoverScreen`).
 

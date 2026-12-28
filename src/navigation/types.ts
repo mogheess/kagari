@@ -23,6 +23,7 @@ export type RootStackParamList = {
     startAtEnd?: boolean;
   };
   Appearance: undefined;
+  Languages: undefined;
   Changelog: undefined;
   Advanced: undefined;
   CustomizeHome: undefined;

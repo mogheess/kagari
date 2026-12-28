@@ -29,6 +29,21 @@ export function langLabel(code: string): string {
   return LABELS[code.toLowerCase()] ?? code.toUpperCase();
 }
 
+/**
+ * Language codes Tachiyomi extensions commonly ship. Used to offer choices in
+ * the favorite-languages setting before any extension for them is installed;
+ * installed source languages are merged in on top.
+ */
+export const KNOWN_LANGUAGE_CODES: readonly string[] = [
+  'af', 'all', 'am', 'ar', 'az', 'be', 'bg', 'bn', 'bs', 'ca', 'cs', 'da',
+  'de', 'el', 'en', 'es', 'es-419', 'et', 'eu', 'fa', 'fi', 'fil', 'fr',
+  'gl', 'gu', 'he', 'hi', 'hr', 'hu', 'id', 'is', 'it', 'ja', 'ka', 'kk',
+  'km', 'kn', 'ko', 'ky', 'lo', 'lt', 'lv', 'mk', 'ml', 'mn', 'mr', 'ms',
+  'my', 'ne', 'nl', 'no', 'pa', 'pl', 'pt', 'pt-br', 'ro', 'ru', 'si', 'sk',
+  'sl', 'sq', 'sr', 'sv', 'sw', 'ta', 'te', 'th', 'tg', 'tk', 'tr', 'uk',
+  'ur', 'uz', 'vi', 'zh', 'zh-hans', 'zh-hant', 'zu',
+];
+
 // Ordering for language lists; `sources/languageOrder.ts` explains it and
 // supplies the phone's languages.
 
