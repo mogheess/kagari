@@ -7,7 +7,7 @@
  * the latest published release tag.
  */
 export const APP_VERSION = '0.7.2';
-export const APP_VERSION_CODE = 9;
+export const APP_VERSION_CODE = 10;
 
 export const GITHUB_OWNER = 'mogheess';
 export const GITHUB_REPO = 'kagari';
