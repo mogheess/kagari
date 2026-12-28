@@ -31,7 +31,7 @@ interface CoverProps {
   style?: StyleProp<ViewStyle>;
 }
 
-const RATIO = 1.46; // standard manga cover aspect (h / w)
+export const COVER_ASPECT_RATIO = 1.46; // standard manga cover aspect (h / w)
 
 /** A single cover card: artwork, optional title/subtitle, progress, badge. */
 export function Cover({
@@ -47,7 +47,7 @@ export function Cover({
 }: CoverProps) {
   const theme = useTheme();
   const [loaded, setLoaded] = useState(false);
-  const height = Math.round(width * RATIO);
+  const height = Math.round(width * COVER_ASPECT_RATIO);
 
   return (
     <Pressable
