@@ -169,6 +169,7 @@ async function pump(): Promise<void> {
   if (!next) return;
   running = true;
   const { sourceId, chapterUrl } = next;
+  const storageUrl = downloadStorageUrl(next);
   // This run's entry. Cancelling removes it, and queueing the chapter again
   // makes a new one that this run must leave alone.
   const id = chapterId(sourceId, chapterUrl);
@@ -194,6 +195,11 @@ async function pump(): Promise<void> {
       update({ status: 'error', error: 'The source returned no pages' });
       return;
     }
+    if (next.storageUrl && next.pageCount !== pages.length) {
+      // Started under the chapter's old link, and the new one has a different
+      // set of pages: keeping the ones already saved would mix the two.
+      await engine.deleteDownloadedChapter(sourceId, storageUrl);
+    }
     update({ pageCount: pages.length });
     // The next chapter's page list loads meanwhile (it's cached), so the queue
     // doesn't sit idle between chapters while a page list is fetched.
@@ -210,7 +216,7 @@ async function pump(): Promise<void> {
       while (more()) {
         const page = pages[cursor++];
         try {
-          await engine.downloadPage(sourceId, chapterUrl, page, downloadMeta(next));
+          await engine.downloadPage(sourceId, storageUrl, page, downloadMeta(next));
         } catch (e) {
           if (failure === undefined) failure = e;
           return;
@@ -268,33 +274,47 @@ async function pump(): Promise<void> {
     // removeDownload deleted the files while pages were still landing, and
     // those can bring the folder back. Done before the next run starts, which
     // may be this chapter queued again.
-    if (cancelledMidway) await getEngine().deleteDownloadedChapter(sourceId, chapterUrl).catch(() => {});
+    if (cancelledMidway) await getEngine().deleteDownloadedChapter(sourceId, storageUrl).catch(() => {});
     topUpWorkers = null;
     running = false;
     void pump();
   }
 }
 
-/** Queues a chapter for download. No-op if already queued/downloading/done. */
-export function enqueueDownload(manga: MangaDto, chapter: ChapterDto): void {
-  const existing = entries.find(e => sameChapter(e, manga.sourceId, chapter.url));
-  if (existing && existing.status !== 'error') return;
-  const entry: DownloadEntry = {
+/**
+ * A fresh queue entry. A failed one it replaces passes on where its pages are:
+ * under the chapter's old link, if the source changed it since.
+ */
+function queuedEntry(
+  manga: MangaDto,
+  chapter: ChapterDto,
+  createdAt: number,
+  failed?: DownloadEntry,
+): DownloadEntry {
+  return {
     sourceId: manga.sourceId,
     mangaUrl: manga.url,
     title: manga.title,
     thumbnailUrl: manga.thumbnailUrl,
     chapterUrl: chapter.url,
+    storageUrl: failed?.storageUrl,
     chapterName: chapter.name,
     chapterNumber: chapter.chapterNumber,
     dateUpload: chapter.dateUpload,
     scanlator: chapter.scanlator,
     memo: chapter.memo,
     status: 'queued',
-    pageCount: 0,
+    pageCount: failed?.storageUrl ? failed.pageCount : 0,
     downloaded: 0,
-    createdAt: Date.now(),
+    createdAt,
   };
+}
+
+/** Queues a chapter for download. No-op if already queued/downloading/done. */
+export function enqueueDownload(manga: MangaDto, chapter: ChapterDto): void {
+  const existing = entries.find(e => sameChapter(e, manga.sourceId, chapter.url));
+  if (existing && existing.status !== 'error') return;
+  const entry = queuedEntry(manga, chapter, Date.now(), existing);
   entries = [...entries.filter(e => !sameChapter(e, manga.sourceId, chapter.url)), entry];
   emit();
   persist();
@@ -315,28 +335,18 @@ export function enqueueDownloads(manga: MangaDto, chapters: readonly ChapterDto[
       .filter(e => e.sourceId === manga.sourceId && e.status !== 'error')
       .map(e => e.chapterUrl),
   );
+  const failed = new Map(
+    entries
+      .filter(e => e.sourceId === manga.sourceId && e.status === 'error')
+      .map(e => [e.chapterUrl, e]),
+  );
   const now = Date.now();
   const added: DownloadEntry[] = [];
   const seen = new Set<string>();
   for (const chapter of chapters) {
     if (skip.has(chapter.url) || seen.has(chapter.url)) continue;
     seen.add(chapter.url);
-    added.push({
-      sourceId: manga.sourceId,
-      mangaUrl: manga.url,
-      title: manga.title,
-      thumbnailUrl: manga.thumbnailUrl,
-      chapterUrl: chapter.url,
-      chapterName: chapter.name,
-      chapterNumber: chapter.chapterNumber,
-      dateUpload: chapter.dateUpload,
-      scanlator: chapter.scanlator,
-      memo: chapter.memo,
-      status: 'queued',
-      pageCount: 0,
-      downloaded: 0,
-      createdAt: now,
-    });
+    added.push(queuedEntry(manga, chapter, now, failed.get(chapter.url)));
   }
   if (added.length === 0) return 0;
   // Drop any failed entries being requeued, then append in the given order.
@@ -357,8 +367,9 @@ export interface DownloadUrlRemap {
 
 /**
  * Re-points stale download entries at a chapter's current URL after a source
- * renames its chapter ids. Finished downloads keep the URL their files live
- * under so they stay readable and deletable without moving anything on disk.
+ * renames its chapter ids. Downloads with files keep the URL those live under,
+ * so finished ones stay readable and part-finished ones carry on, without
+ * moving anything on disk.
  */
 export function remapDownloadedChapters(
   sourceId: string,
@@ -376,7 +387,8 @@ export function remapDownloadedChapters(
     return {
       ...e,
       chapterUrl: chapter.url,
-      storageUrl: e.status === 'done' ? e.storageUrl ?? e.chapterUrl : e.storageUrl,
+      // Once its page list has loaded, a chapter can have pages on disk.
+      storageUrl: e.status === 'done' || e.pageCount > 0 ? downloadStorageUrl(e) : e.storageUrl,
       chapterName: chapter.name || e.chapterName,
       chapterNumber: chapter.chapterNumber >= 0 ? chapter.chapterNumber : e.chapterNumber,
       dateUpload: chapter.dateUpload || e.dateUpload,
