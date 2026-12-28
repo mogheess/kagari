@@ -12,6 +12,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.7.2',
+    date: '2026-12-28',
+    highlights: [
+      'The page menu shows a preview of the page it acts on, with arrows to step to the previous or next page, into the next or previous chapter too.',
+      'Holding a page to open its menu takes a little longer, so a resting thumb opens it less often. Turn it off in the reader settings with Hold page for menu; the ⋯ in the top bar always opens it.',
+      'Global search: Select all and Clear all for the sources in your languages.',
+      'Downloaded chapters stay readable when a source changes its chapter links, and keep their read progress and History entry. Unfinished downloads continue instead of starting over.',
+      'Downloaded chapters a source no longer lists keep their place on the title page, marked No longer on source, so you can still read or delete them.',
+      'Read marks and page positions stay with their chapters when a source changes its chapter links, downloaded or not.',
+      'New-chapter alerts no longer count chapters you already had when a source changes their links.',
+      'A crash inside an extension no longer takes Kagari down with it in most cases.',
+      'Sorting a title oldest first is remembered for that title.',
+      'With chapters sorted oldest first, downloading all or unread chapters starts from the oldest.',
+      'The Updates tab and new-chapter notifications keep the newest chapters at the top.',
+      'History shows the chapter you are on when you read on into the next one, instead of the one you opened.',
+      'Fixed the Updates | History and Source | Global tabs sometimes staying dimmed and shifted to the side after switching.',
+    ],
+  },
+  {
     version: '0.7.1',
     date: '2026-11-03',
     highlights: [
