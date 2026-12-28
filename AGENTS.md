@@ -261,13 +261,15 @@ when its signing key is trusted (`SignatureTrust`):
   downloaded chapters. Library covers carry a download badge and a virtual
   "Downloaded" collection (folders card / shelf chip) lists library titles with
   downloads. The title page marks downloaded chapters, can filter to them, and
-  deletes them from multi-select. When the source can't list chapters
-  (offline, blocked, extension not installed) the title page falls back to its
-  downloaded chapters (`downloadedChapterList`), so they read on in order
-  without it. Downloading from a title outside the library offers to add it
-  (`downloadsLibrary.ts`); removing a title with downloads asks whether to
-  delete them. Entries keep `chapterNumber`/`dateUpload` for that ordering;
-  older ones fall back to parsing the chapter name.
+  deletes them from multi-select. A download the source no longer lists keeps
+  its row there, marked "No longer on source" (`droppedChapters.ts`). When the
+  source can't list chapters (offline, blocked, extension not installed) the
+  title page falls back to its downloaded chapters (`downloadedChapterList`),
+  so they read on in order without it. Downloading from a title outside the
+  library offers to add it (`downloadsLibrary.ts`); removing a title with
+  downloads asks whether to delete them. Entries keep
+  `chapterNumber`/`dateUpload` for that ordering; older ones fall back to
+  parsing the chapter name.
 - **Default location:** app-private `filesDir/downloads/<sourceId>/<sha256(chapterUrl)>/<page>.<ext>`.
   Removed on uninstall.
 - **Storage location (opt-in):** Profile → Storage location picks a folder via
