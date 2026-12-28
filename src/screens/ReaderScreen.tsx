@@ -617,23 +617,23 @@ export function ReaderScreen() {
 
   // Persist reading progress (furthest page) — debounced while reading, then
   // flushed on exit. Works for any source, library or not.
-  const progressRef = useRef({ url: activeUrl, page: 0, total: 0 });
+  const progressRef = useRef({ chapter: activeChapter, page: 0, total: 0 });
   useEffect(() => {
     if (total <= 0) return;
-    progressRef.current = { url: activeUrl, page: current + 1, total };
+    progressRef.current = { chapter: activeChapter, page: current + 1, total };
     const t = setTimeout(() => {
-      recordProgress(params.sourceId, params.mangaUrl, current + 1, total);
-      recordChapterProgress(params.sourceId, activeUrl, current + 1, total);
+      recordProgress(params.sourceId, params.mangaUrl, current + 1, total, activeChapter);
+      recordChapterProgress(params.sourceId, activeChapter.url, current + 1, total);
     }, 600);
     return () => clearTimeout(t);
-  }, [current, total, activeUrl, params.sourceId, params.mangaUrl]);
+  }, [current, total, activeChapter, params.sourceId, params.mangaUrl]);
 
   useEffect(() => {
     return () => {
-      const { url, page, total: t } = progressRef.current;
+      const { chapter, page, total: t } = progressRef.current;
       if (t > 0) {
-        recordProgress(params.sourceId, params.mangaUrl, page, t);
-        recordChapterProgress(params.sourceId, url, page, t);
+        recordProgress(params.sourceId, params.mangaUrl, page, t, chapter);
+        recordChapterProgress(params.sourceId, chapter.url, page, t);
       }
     };
   }, [params.sourceId, params.mangaUrl]);
