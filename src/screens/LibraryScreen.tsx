@@ -385,21 +385,13 @@ export function LibraryScreen() {
   const header = (
     <View style={{ paddingTop: insets.top + 8, paddingBottom: 12 }}>
       <View style={[styles.header, { paddingHorizontal: sidePad }]}>
-        <Text style={[theme.typography.title, { color: theme.colors.text }]}>Library</Text>
+        <Text
+          numberOfLines={1}
+          style={[theme.typography.title, styles.headerTitle, { color: theme.colors.text }]}
+        >
+          Library
+        </Text>
         <View style={styles.headerActions}>
-          {showSort ? (
-            <Pressable
-              hitSlop={8}
-              onPress={() => setSortOpen(true)}
-              accessibilityLabel="Sort library"
-              style={[
-                styles.sortButton,
-                { backgroundColor: theme.colors.surface, borderColor: theme.colors.border },
-              ]}
-            >
-              <Icon name="sort" size={17} color={theme.colors.text} />
-            </Pressable>
-          ) : null}
           {queue.active > 0 || queue.failed > 0 ? (
             <Pressable
               hitSlop={8}
@@ -428,6 +420,19 @@ export function LibraryScreen() {
               >
                 {queue.active > 0 ? queue.active : queue.failed}
               </Text>
+            </Pressable>
+          ) : null}
+          {showSort ? (
+            <Pressable
+              hitSlop={8}
+              onPress={() => setSortOpen(true)}
+              accessibilityLabel="Sort library"
+              style={[
+                styles.sortButton,
+                { backgroundColor: theme.colors.surface, borderColor: theme.colors.border },
+              ]}
+            >
+              <Icon name="sort" size={17} color={theme.colors.text} />
             </Pressable>
           ) : null}
           <View style={[styles.viewSeg, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
@@ -877,6 +882,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  headerTitle: {
+    flex: 1,
+    marginRight: 8,
   },
   headerActions: {
     flexDirection: 'row',
