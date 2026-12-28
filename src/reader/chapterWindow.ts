@@ -221,3 +221,20 @@ export function insertChapter(
   const start = Math.max(0, Math.min(center - half, sorted.length - maxChapters));
   return sorted.slice(start, start + maxChapters);
 }
+
+/**
+ * The page before or after `key` in reading order, skipping the screens
+ * between chapters. Empty when there is none loaded that way.
+ */
+export function adjacentPageKey(
+  items: readonly ReaderItem[],
+  key: string,
+  step: -1 | 1,
+): string {
+  const start = items.findIndex(i => i.key === key);
+  if (start < 0) return '';
+  for (let i = start + step; i >= 0 && i < items.length; i += step) {
+    if (items[i].kind === 'page') return items[i].key;
+  }
+  return '';
+}

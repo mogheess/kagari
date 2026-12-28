@@ -1,4 +1,5 @@
 import {
+  adjacentPageKey,
   buildReaderItems,
   indexOfPage,
   insertChapter,
@@ -277,5 +278,32 @@ describe('buildReaderItems with transitionsBetween', () => {
     const ordered = [chapter(1), chapter(2)];
     const items = buildReaderItems([loaded(1, 1), loaded(2, 1)], ordered);
     expect(items.filter(i => i.kind === 'transition')).toHaveLength(2);
+  });
+});
+
+describe('adjacentPageKey', () => {
+  // Chapter 2 alone of three: a transition screen sits at each end.
+  const items = buildReaderItems([loaded(2, 2)], [chapter(1), chapter(2), chapter(3)]);
+  const pages = items.filter(i => i.kind === 'page').map(i => i.key);
+
+  test('steps to the page before and after', () => {
+    expect(adjacentPageKey(items, pages[0], 1)).toBe(pages[1]);
+    expect(adjacentPageKey(items, pages[1], -1)).toBe(pages[0]);
+  });
+
+  test('never lands on a screen between chapters', () => {
+    expect(items[0].kind).toBe('transition');
+    expect(adjacentPageKey(items, pages[0], -1)).toBe('');
+    expect(adjacentPageKey(items, pages[1], 1)).toBe('');
+  });
+
+  test('crosses into the next loaded chapter', () => {
+    const two = buildReaderItems([loaded(1, 1), loaded(2, 1)], [chapter(1), chapter(2)]);
+    const keys = two.filter(i => i.kind === 'page').map(i => i.key);
+    expect(adjacentPageKey(two, keys[0], 1)).toBe(keys[1]);
+  });
+
+  test('an unknown page has no neighbours', () => {
+    expect(adjacentPageKey(items, 'nope', 1)).toBe('');
   });
 });

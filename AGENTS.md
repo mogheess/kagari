@@ -398,6 +398,12 @@ When you add a new persisted store, follow the favorites pattern (in-memory stat
   finger blanked a page, and it reloaded the current page, often a neighbour.
   The menu leads with a thumbnail of the page it acts on (first tile of a
   sliced page), taken from the reader's resolved-image map.
+  Arrows beside it step the menu and the reader to the previous or next loaded
+  page (`adjacentPageKey` + `selectMenuPage`), so the target is mounted and
+  loaded even when it was outside the list's render window, and the top bar's
+  menu can reach any page. The
+  hold is 700 ms and can be switched off in the reader's settings sheet
+  (`holdForMenu`), for readers who rest a thumb on the screen.
   Reload passes `forceRefresh` to
   `EngineFacade.fetchImage`, which busts the disk cache and re-downloads.
   Freshly-downloaded files that don't decode are rejected (not cached) so a
