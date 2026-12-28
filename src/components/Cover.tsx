@@ -12,6 +12,7 @@ import { RemoteImage } from './RemoteImage';
 import { Skeleton } from './Skeleton';
 import { Icon } from './Icon';
 import { withAlpha } from '../utils/color';
+import { useMangaCover } from '../library/mangaCovers';
 import type { MangaDto } from '../engine/types';
 
 interface CoverProps {
@@ -47,6 +48,7 @@ export function Cover({
 }: CoverProps) {
   const theme = useTheme();
   const [loaded, setLoaded] = useState(false);
+  const coverUri = useMangaCover(manga.sourceId, manga.url, manga.thumbnailUrl);
   const height = Math.round(width * COVER_ASPECT_RATIO);
 
   return (
@@ -70,7 +72,7 @@ export function Cover({
         ]}
       >
         {/* Without art there's nothing to wait for; a skeleton would sweep forever. */}
-        {!loaded && manga.thumbnailUrl ? (
+        {!loaded && coverUri ? (
           <Skeleton
             width={width}
             height={height}
@@ -78,9 +80,9 @@ export function Cover({
             style={{ position: 'absolute', top: 0, left: 0 }}
           />
         ) : null}
-        {manga.thumbnailUrl ? (
+        {coverUri ? (
           <RemoteImage
-            uri={manga.thumbnailUrl}
+            uri={coverUri}
             sourceId={manga.sourceId}
             style={[styles.image, { borderRadius: theme.radius.md }]}
             onLoadEnd={() => setLoaded(true)}

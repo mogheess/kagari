@@ -3,6 +3,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import { Icon } from './Icon';
 import { RemoteImage } from './RemoteImage';
+import { mangaCoverKey, useMangaCovers } from '../library/mangaCovers';
 import type { FavoriteManga } from '../library/favorites';
 
 interface CollageCover {
@@ -34,11 +35,15 @@ export function CollectionCard({
   coverUri,
 }: CollectionCardProps) {
   const theme = useTheme();
+  const customCovers = useMangaCovers();
   const art = Math.round(width * 0.66);
   const covers: CollageCover[] = items
-    .filter(i => !!i.thumbnailUrl)
-    .slice(0, 4)
-    .map(i => ({ uri: i.thumbnailUrl as string, sourceId: i.sourceId }));
+    .map(i => ({
+      uri: customCovers[mangaCoverKey(i.sourceId, i.url)] ?? i.thumbnailUrl,
+      sourceId: i.sourceId,
+    }))
+    .filter((i): i is CollageCover => !!i.uri)
+    .slice(0, 4);
 
   return (
     <Pressable

@@ -573,6 +573,57 @@ class EngineFacade private constructor(context: Context) {
         }
     }
 
+    /**
+     * Copies a picked or reader-page image into persistent app storage as a
+     * custom cover for `key`, replacing any earlier file for that title.
+     * Returns the new `file://` uri.
+     */
+    fun saveCustomCover(uriString: String, key: String): String {
+        val uri = Uri.parse(uriString)
+        val coverDir = File(appContext.filesDir, "custom_covers").apply { mkdirs() }
+        val hash = hashKey(key)
+        val path = uri.path ?: throw EngineException("not_found", "Invalid image path")
+        val input = when (uri.scheme?.lowercase()) {
+            "content" -> appContext.contentResolver.openInputStream(uri)
+                ?: throw EngineException("not_found", "Could not open that image")
+            else -> {
+                val file = File(path)
+                if (!file.exists() || file.length() == 0L) {
+                    throw EngineException("not_found", "Image is not available yet")
+                }
+                file.inputStream()
+            }
+        }
+        val stamp = System.currentTimeMillis()
+        val temp = File(coverDir, "$hash-$stamp.tmp")
+        try {
+            input.use { src -> temp.outputStream().use { dst -> src.copyTo(dst) } }
+            if (temp.length() == 0L || imageSize(temp) == null) {
+                throw EngineException("parse", "That file isn't a usable image")
+            }
+            val mime = if (uri.scheme?.lowercase() == "content") {
+                appContext.contentResolver.getType(uri)
+            } else {
+                null
+            }
+            val destination = File(coverDir, "$hash-$stamp.${extensionFor(uriString, mime)}")
+            if (!temp.renameTo(destination)) {
+                temp.copyTo(destination, overwrite = true)
+                temp.delete()
+            }
+            coverDir.listFiles()?.forEach { file ->
+                if (file.name.startsWith("$hash-") && file.name != destination.name) {
+                    file.deleteRecursively()
+                }
+            }
+            return Uri.fromFile(destination).toString()
+        } catch (e: Throwable) {
+            temp.delete()
+            if (e is EngineException) throw e
+            throw EngineException("unknown", e.message ?: "Could not save the cover image")
+        }
+    }
+
     // --- offline downloads -------------------------------------------------
     // Two homes. With no storage location picked, pages live in filesDir
     // (persistent, not evicted like the reader cache), keyed by chapter hash +

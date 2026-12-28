@@ -36,6 +36,7 @@ import {
   useTierRows,
   type TierRow,
 } from '../library/tierLists';
+import { getMangaCover, useMangaCover } from '../library/mangaCovers';
 import type { RootStackParamList } from '../navigation/types';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -107,7 +108,10 @@ export function TierListsScreen() {
               .filter((item): item is FavoriteManga => !!item)
               .map(async item => {
                 let coverUri: string | undefined;
-                if (item.thumbnailUrl) {
+                const custom = getMangaCover(item.sourceId, item.url);
+                if (custom?.startsWith('file://')) {
+                  coverUri = custom;
+                } else if (item.thumbnailUrl) {
                   try {
                     const resolved = await engine.fetchCover(item.sourceId, item.thumbnailUrl);
                     coverUri = resolved.startsWith('file://') ? resolved : undefined;
@@ -290,18 +294,7 @@ function TierRowView({
             delayLongPress={300}
             style={styles.tierItem}
           >
-            <View style={[styles.cover, { backgroundColor: theme.colors.elevated }]}>
-              {item.thumbnailUrl ? (
-                <RemoteImage
-                  uri={item.thumbnailUrl}
-                  sourceId={item.sourceId}
-                  style={styles.coverImage}
-                  resizeMode="cover"
-                />
-              ) : (
-                <Icon name="bookmark" size={20} color={theme.colors.textFaint} />
-              )}
-            </View>
+            <TierItemCover item={item} size={20} />
             <Text numberOfLines={2} style={[styles.itemTitle, { color: theme.colors.text }]}>
               {item.title}
             </Text>
@@ -504,13 +497,33 @@ function SheetHeader({ title, onClose }: { title: string; onClose: () => void })
   );
 }
 
+function TierItemCover({ item, size }: { item: FavoriteManga; size: number }) {
+  const theme = useTheme();
+  const coverUri = useMangaCover(item.sourceId, item.url, item.thumbnailUrl);
+  return (
+    <View style={[styles.cover, { backgroundColor: theme.colors.elevated }]}>
+      {coverUri ? (
+        <RemoteImage
+          uri={coverUri}
+          sourceId={item.sourceId}
+          style={styles.coverImage}
+          resizeMode="cover"
+        />
+      ) : (
+        <Icon name="bookmark" size={size} color={theme.colors.textFaint} />
+      )}
+    </View>
+  );
+}
+
 function SmallCover({ item }: { item: FavoriteManga }) {
   const theme = useTheme();
+  const coverUri = useMangaCover(item.sourceId, item.url, item.thumbnailUrl);
   return (
     <View style={[styles.smallCover, { backgroundColor: theme.colors.elevated }]}>
-      {item.thumbnailUrl ? (
+      {coverUri ? (
         <RemoteImage
-          uri={item.thumbnailUrl}
+          uri={coverUri}
           sourceId={item.sourceId}
           style={styles.coverImage}
           resizeMode="cover"
