@@ -33,7 +33,10 @@ function compareKeys(a: FavoriteManga, b: FavoriteManga): number {
   return favoriteKey(a.sourceId, a.url).localeCompare(favoriteKey(b.sourceId, b.url));
 }
 
-function authorOf(f: FavoriteManga): string {
+export function libraryAuthorOf(f: {
+  author?: string;
+  artist?: string;
+}): string {
   return (f.author ?? f.artist ?? '').trim();
 }
 
@@ -70,8 +73,8 @@ export function sortLibraryFavorites(
 
   return [...favorites].sort((a, b) => {
     if (sort.mode === 'author') {
-      const av = authorOf(a);
-      const bv = authorOf(b);
+      const av = libraryAuthorOf(a);
+      const bv = libraryAuthorOf(b);
       // Missing authors stay at the end in either direction.
       if (!av && !bv) return compareKeys(a, b) * direction;
       if (!av) return 1;
