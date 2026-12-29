@@ -15,12 +15,13 @@ import {
   applyAmoled,
   cornerScale,
   densityScale,
-  themeById,
   type Corners,
   type Density,
   type ThemeId,
 } from './themes';
 import { backdropById, type Backdrop, type BackdropId } from './backdrops';
+import { resolveThemePreset, useCustomThemes } from './customThemes';
+import { useCustomBackdrops } from './customBackdrops';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
 
@@ -68,6 +69,7 @@ interface ThemeContextValue {
   setPreference: (p: ThemePreference) => void;
   appearance: Appearance;
   setAppearance: (next: Partial<Appearance>) => void;
+  backdrop: Backdrop | undefined;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -76,6 +78,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const systemScheme = useColorScheme();
   const [preference, setPreference] = useState<ThemePreference>(DEFAULT_PREFERENCE);
   const [appearance, setAppearanceState] = useState<Appearance>(DEFAULT_APPEARANCE);
+  const customThemes = useCustomThemes();
+  const customBackdrops = useCustomBackdrops();
 
   useEffect(() => {
     let active = true;
@@ -97,12 +101,19 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const scheme: ColorScheme =
     preference === 'system' ? (systemScheme === 'light' ? 'light' : 'dark') : preference;
 
+  const backdrop = useMemo(
+    () => backdropById(appearance.backdrop, customBackdrops),
+    [appearance.backdrop, customBackdrops],
+  );
+
   const theme = useMemo<Theme>(() => {
-    const preset = themeById(appearance.themeId);
+    const preset = resolveThemePreset(appearance.themeId, customThemes);
     let colors = preset.palettes[scheme];
-    // A backdrop brings the colours of its art: accent and tinted layers.
-    const backdrop = backdropById(appearance.backdrop);
-    if (backdrop) colors = { ...colors, ...backdrop.colors[scheme] };
+    // A built-in backdrop brings the colours of its art to a built-in look.
+    // A custom theme's colours are the user's own pick, so nothing overrides them.
+    if (backdrop?.colors && !preset.id.startsWith('custom:')) {
+      colors = { ...colors, ...backdrop.colors[scheme] };
+    }
     // AMOLED only means anything on a dark canvas.
     if (appearance.amoled && scheme === 'dark') colors = applyAmoled(colors);
 
@@ -126,7 +137,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       typography,
       motion,
     };
-  }, [scheme, appearance]);
+  }, [scheme, appearance, backdrop, customThemes]);
 
   const setPref = useCallback((p: ThemePreference) => {
     setPreference(p);
@@ -144,8 +155,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // Keep out anything that changes during navigation: every `useTheme()` caller
   // re-renders when this value does, and every tab stays mounted.
   const value = useMemo(
-    () => ({ theme, preference, setPreference: setPref, appearance, setAppearance }),
-    [theme, preference, setPref, appearance, setAppearance],
+    () => ({ theme, preference, setPreference: setPref, appearance, setAppearance, backdrop }),
+    [theme, preference, setPref, appearance, setAppearance, backdrop],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
@@ -185,7 +196,7 @@ export function useAppearance(): {
 export function useBackdrop(): Backdrop | undefined {
   const ctx = useContext(ThemeContext);
   if (!ctx) throw new Error('useBackdrop must be used within a ThemeProvider');
-  return backdropById(ctx.appearance.backdrop);
+  return ctx.backdrop;
 }
 
 /**
@@ -196,5 +207,5 @@ export function useBackdrop(): Backdrop | undefined {
 export function useScreenCanvas(): string {
   const ctx = useContext(ThemeContext);
   if (!ctx) throw new Error('useScreenCanvas must be used within a ThemeProvider');
-  return backdropById(ctx.appearance.backdrop) ? 'transparent' : ctx.theme.colors.bg;
+  return ctx.backdrop ? 'transparent' : ctx.theme.colors.bg;
 }

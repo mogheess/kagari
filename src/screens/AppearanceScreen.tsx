@@ -1,29 +1,135 @@
 /**
- * Appearance: look, layout, pure black.
+ * Appearance: mode, theme, backdrop, layout, pure black.
  *
- * Deliberately not a hue picker: the palette carries text-on-surface contrast,
- * and exposing those directly is how apps end up unreadable. The choices here
- * are the ones that can't — surface quality (neutral vs warm), layout density,
- * and corner style.
- *
- * Each look's card is drawn from its own palette, so adding one in
- * `theme/themes.ts` shows up here correctly with no changes to this screen.
+ * Built-in looks stay curated; custom themes choose the core colours and derive
+ * muted text, borders and glass so those supporting layers stay coherent. Each
+ * look's card is drawn from its own palette, so a new look needs no changes here.
  */
-import React from 'react';
-import { View, Text, Pressable, StyleSheet, ScrollView, Image } from 'react-native';
+import React, { useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  ToastAndroid,
+  View,
+  type ImageSourcePropType,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTheme, useThemePreference, useAppearance, type ThemePreference } from '../theme/ThemeProvider';
 import { Icon, type IconName } from '../components/Icon';
 import { THEMES } from '../theme/themes';
-import { BACKDROPS, type BackdropId } from '../theme/backdrops';
+import { BACKDROPS, customBackdropToBackdrop, type BackdropId } from '../theme/backdrops';
+import { customThemeToPreset, useCustomThemes } from '../theme/customThemes';
+import {
+  addCustomBackdrop,
+  customBackdropStorageKey,
+  deleteCustomBackdrop,
+  newCustomBackdropId,
+  updateCustomBackdrop,
+  useCustomBackdrops,
+  type CustomBackdropId,
+} from '../theme/customBackdrops';
+import { CustomBackdropSheet } from '../components/CustomBackdropSheet';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { getEngine } from '../engine';
+import type { RootStackParamList } from '../navigation/types';
 
 export function AppearanceScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { preference, setPreference } = useThemePreference();
   const { appearance, setAppearance } = useAppearance();
+  const customThemes = useCustomThemes();
+  const customBackdrops = useCustomBackdrops();
+  const [backdropBusy, setBackdropBusy] = useState(false);
+  const pickingBackdrop = useRef(false);
+  const [sheetBackdropId, setSheetBackdropId] = useState<CustomBackdropId | null>(null);
+  const [confirmDeleteBackdrop, setConfirmDeleteBackdrop] = useState<CustomBackdropId | null>(null);
+
+  const themePresets = [...THEMES, ...customThemes.map(customThemeToPreset)];
+  const selectedCustomBackdrop = customBackdrops.find(b => b.id === appearance.backdrop);
+  const sheetBackdrop = sheetBackdropId
+    ? customBackdrops.find(b => b.id === sheetBackdropId) ?? null
+    : null;
+  const deletingBackdrop = confirmDeleteBackdrop
+    ? customBackdrops.find(b => b.id === confirmDeleteBackdrop) ?? null
+    : null;
+
+  const pickBackdropImage = async (existingId?: CustomBackdropId) => {
+    if (pickingBackdrop.current) return;
+    pickingBackdrop.current = true;
+    setBackdropBusy(true);
+    try {
+      const picked = await getEngine().pickCoverImage();
+      if (!picked) return;
+      const id = existingId ?? newCustomBackdropId();
+      const saved = await getEngine().saveCustomCover(
+        picked,
+        customBackdropStorageKey(id),
+      );
+      if (existingId) {
+        updateCustomBackdrop(existingId, { uri: saved });
+        ToastAndroid.show('Backdrop updated', ToastAndroid.SHORT);
+      } else {
+        const created = addCustomBackdrop(
+          `My backdrop ${customBackdrops.length + 1}`,
+          saved,
+          id,
+        );
+        setAppearance({ backdrop: created.id });
+        ToastAndroid.show('Backdrop added', ToastAndroid.SHORT);
+      }
+    } catch (e) {
+      ToastAndroid.show(
+        e instanceof Error ? e.message : 'Could not add that backdrop',
+        ToastAndroid.LONG,
+      );
+    } finally {
+      pickingBackdrop.current = false;
+      setBackdropBusy(false);
+    }
+  };
+
+  const renameBackdrop = (name: string) => {
+    if (!sheetBackdropId) return;
+    updateCustomBackdrop(sheetBackdropId, { name });
+    setSheetBackdropId(null);
+  };
+
+  const replaceBackdrop = () => {
+    if (!sheetBackdropId) return;
+    const id = sheetBackdropId;
+    setSheetBackdropId(null);
+    pickBackdropImage(id).catch(() => {});
+  };
+
+  const removeBackdrop = (id: CustomBackdropId) => {
+    deleteCustomBackdrop(id);
+    if (appearance.backdrop === id) setAppearance({ backdrop: 'none' });
+    setConfirmDeleteBackdrop(null);
+    setSheetBackdropId(null);
+    ToastAndroid.show('Backdrop removed', ToastAndroid.SHORT);
+  };
+
+  const backdropChoices: {
+    id: BackdropId;
+    name: string;
+    thumb?: ImageSourcePropType;
+    custom?: boolean;
+  }[] = [
+    { id: 'none', name: 'None' },
+    ...BACKDROPS.map(b => ({ id: b.id as BackdropId, name: b.name, thumb: b.thumb })),
+    ...customBackdrops.map(c => {
+      const item = customBackdropToBackdrop(c);
+      return { id: c.id as BackdropId, name: c.name, thumb: item.thumb, custom: true };
+    }),
+  ];
 
   const modes: { key: ThemePreference; label: string; icon: IconName }[] = [
     { key: 'system', label: 'Auto', icon: 'settings' },
@@ -85,9 +191,10 @@ export function AppearanceScreen() {
           THEME
         </Text>
         <View style={styles.themeGrid}>
-          {THEMES.map(preset => {
+          {themePresets.map(preset => {
             const p = preset.palettes[theme.scheme];
             const active = preset.id === appearance.themeId;
+            const isCustom = preset.id.startsWith('custom:');
             return (
               <Pressable
                 key={preset.id}
@@ -113,16 +220,54 @@ export function AppearanceScreen() {
                   <Text numberOfLines={1} style={[styles.themeName, { color: p.text }]}>
                     {preset.name}
                   </Text>
+                  {isCustom ? (
+                    <Pressable
+                      hitSlop={8}
+                      onPress={() =>
+                        navigation.navigate('ThemeEditor', { themeId: preset.id })
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit ${preset.name}`}
+                    >
+                      <Icon name="edit" size={14} color={p.textMuted} />
+                    </Pressable>
+                  ) : null}
                   {active ? (
                     <Icon name="check" size={15} color={theme.colors.accent} />
                   ) : null}
                 </View>
-                <Text numberOfLines={2} style={{ color: p.textFaint, fontSize: 11.5 }}>
+                <Text numberOfLines={2} style={[styles.themeHint, { color: p.textFaint }]}>
                   {preset.hint}
                 </Text>
               </Pressable>
             );
           })}
+          <Pressable
+            onPress={() => navigation.navigate('ThemeEditor')}
+            accessibilityRole="button"
+            accessibilityLabel="Create a theme"
+            style={[
+              styles.themeCard,
+              styles.newThemeCard,
+              {
+                backgroundColor: theme.colors.surface,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.newThemePlus,
+                { backgroundColor: theme.colors.elevated, borderColor: theme.colors.border },
+              ]}
+            >
+              <Icon name="plus" size={20} color={theme.colors.accent} />
+            </View>
+            <Text style={[styles.themeName, { color: theme.colors.text }]}>New theme</Text>
+            <Text style={[styles.themeHint, { color: theme.colors.textFaint }]}>
+              Choose your own colours
+            </Text>
+          </Pressable>
         </View>
 
         <Text style={[styles.sectionLabel, styles.sectionGap, { color: theme.colors.textFaint }]}>
@@ -135,12 +280,13 @@ export function AppearanceScreen() {
           contentContainerStyle={[styles.backdropRow, { paddingHorizontal: theme.spacing.lg }]}
           style={{ marginHorizontal: -theme.spacing.lg }}
         >
-          {[{ id: 'none' as BackdropId, name: 'None', thumb: undefined }, ...BACKDROPS].map(b => {
+          {backdropChoices.map(b => {
             const active = appearance.backdrop === b.id;
             return (
               <Pressable
                 key={b.id}
                 onPress={() => setAppearance({ backdrop: b.id })}
+                onLongPress={b.custom ? () => setSheetBackdropId(b.id as CustomBackdropId) : undefined}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: active }}
                 accessibilityLabel={`${b.name} backdrop`}
@@ -180,10 +326,50 @@ export function AppearanceScreen() {
               </Pressable>
             );
           })}
+          <Pressable
+            onPress={() => pickBackdropImage().catch(() => {})}
+            disabled={backdropBusy}
+            accessibilityRole="button"
+            accessibilityLabel="Add your own backdrop"
+            style={[styles.backdropItem, backdropBusy && styles.dim]}
+          >
+            <View
+              style={[
+                styles.backdropThumb,
+                styles.backdropAdd,
+                {
+                  backgroundColor: theme.colors.surface,
+                  borderColor: theme.colors.border,
+                  borderRadius: theme.radius.md,
+                },
+              ]}
+            >
+              {backdropBusy ? (
+                <ActivityIndicator size="small" color={theme.colors.textMuted} />
+              ) : (
+                <Icon name="plus" size={22} color={theme.colors.accent} />
+              )}
+            </View>
+            <Text numberOfLines={1} style={[styles.backdropName, { color: theme.colors.textMuted }]}>
+              Add image
+            </Text>
+          </Pressable>
         </ScrollView>
         <Text style={[styles.backdropHint, { color: theme.colors.textFaint }]}>
-          Artwork behind the main tabs, with colours to match.
+          Artwork behind the main tabs. Built-in backdrops tint the built-in looks; your own
+          themes and images keep your colours.
         </Text>
+        {selectedCustomBackdrop ? (
+          <Pressable
+            onPress={() => setSheetBackdropId(selectedCustomBackdrop.id)}
+            style={styles.manageBackdrop}
+          >
+            <Icon name="edit" size={13} color={theme.colors.accent} />
+            <Text style={[styles.manageBackdropLabel, { color: theme.colors.accent }]}>
+              Rename, replace or remove this backdrop
+            </Text>
+          </Pressable>
+        ) : null}
 
         <Text style={[styles.sectionLabel, { color: theme.colors.textFaint, marginTop: 28 }]}>
           LAYOUT
@@ -224,6 +410,34 @@ export function AppearanceScreen() {
           onToggle={() => setAppearance({ amoled: !appearance.amoled })}
         />
       </ScrollView>
+
+      <CustomBackdropSheet
+        visible={!!sheetBackdrop}
+        backdrop={sheetBackdrop}
+        busy={backdropBusy}
+        onRename={renameBackdrop}
+        onReplace={replaceBackdrop}
+        onDelete={() => {
+          if (!sheetBackdropId) return;
+          setConfirmDeleteBackdrop(sheetBackdropId);
+          setSheetBackdropId(null);
+        }}
+        onClose={() => setSheetBackdropId(null)}
+      />
+
+      <ConfirmDialog
+        visible={confirmDeleteBackdrop !== null}
+        title="Delete backdrop?"
+        message={
+          deletingBackdrop
+            ? `Remove "${deletingBackdrop.name}"? Your theme's colours stay as they are.`
+            : undefined
+        }
+        confirmLabel="Delete"
+        destructive
+        onConfirm={() => confirmDeleteBackdrop && removeBackdrop(confirmDeleteBackdrop)}
+        onCancel={() => setConfirmDeleteBackdrop(null)}
+      />
     </View>
   );
 }
@@ -353,12 +567,30 @@ const styles = StyleSheet.create({
   backdropThumbActive: {
     borderWidth: 2,
   },
+  backdropAdd: {
+    borderStyle: 'dashed',
+  },
+  manageBackdrop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+    alignSelf: 'flex-start',
+  },
+  manageBackdropLabel: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  dim: {
+    opacity: 0.55,
+  },
   sectionGap: {
     marginTop: 28,
   },
   backdropHint: {
     fontSize: 12,
     marginTop: 8,
+    lineHeight: 17,
   },
   backdropImage: {
     width: '100%',
@@ -419,6 +651,20 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 8,
   },
+  newThemeCard: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderStyle: 'dashed',
+    minHeight: 128,
+    justifyContent: 'center',
+  },
+  newThemePlus: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   preview: {
     height: 62,
     borderRadius: 10,
@@ -445,6 +691,9 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     flex: 1,
+  },
+  themeHint: {
+    fontSize: 11.5,
   },
   row: {
     flexDirection: 'row',
