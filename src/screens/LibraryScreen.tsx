@@ -31,6 +31,7 @@ import {
 import { useCategories } from '../library/categories';
 import { downloadTitleKey, useDownloadCounts, useQueueCounts } from '../library/downloads';
 import {
+  libraryAuthorOf,
   reorderKeys,
   reorderSubsetOrder,
   setCustomLibraryOrder,
@@ -131,12 +132,17 @@ export function LibraryScreen() {
     [navigation],
   );
 
+  // Sorting belongs to the normal library grid, separate from the folder view.
+  const showSort = viewMode === 'shelf';
+  const showAuthor = showSort && sortState.mode === 'author';
+
   // --- Cover grid sizing (3 columns) ---
   const gridGap = GRID_GAP;
   const cols = 3;
   const coverWidth = Math.floor((width - sidePad * 2 - gridGap * (cols - 1)) / cols);
   const coverHeight = Math.round(coverWidth * COVER_ASPECT_RATIO);
-  const itemHeight = coverHeight + 6 + theme.typography.caption.lineHeight;
+  const authorLineHeight = showAuthor ? 15 : 0;
+  const itemHeight = coverHeight + 6 + theme.typography.caption.lineHeight + authorLineHeight;
 
   const refreshControl = (
     <RefreshControl
@@ -172,8 +178,6 @@ export function LibraryScreen() {
     [favorites, sortState],
   );
   const visible = useMemo(() => sortedShelfList.map(favoriteToManga), [sortedShelfList]);
-  // Sorting belongs to the normal library grid, separate from the folder view.
-  const showSort = viewMode === 'shelf';
 
   const renderCover = useCallback(
     ({ item }: { item: MangaDto }) => (
@@ -295,6 +299,7 @@ export function LibraryScreen() {
           index={index}
           width={coverWidth}
           height={itemHeight}
+          subtitle={showAuthor ? libraryAuthorOf(item) || undefined : undefined}
           downloaded={downloadCounts.get(downloadTitleKey(item.sourceId, item.url))}
           dragEnabled={dragEnabled}
           dragging={dragging}
@@ -313,6 +318,7 @@ export function LibraryScreen() {
     [
       coverWidth,
       itemHeight,
+      showAuthor,
       downloadCounts,
       dragEnabled,
       dragSession,
@@ -568,7 +574,7 @@ export function LibraryScreen() {
           refreshControl={refreshControl}
           ListEmptyComponent={<FolderEmpty categoryView={activeId !== ALL} />}
           renderItem={renderShelfCover}
-          extraData={`${dragSession?.key ?? ''}:${dragTarget ?? ''}:${dragEnabled}`}
+          extraData={`${dragSession?.key ?? ''}:${dragTarget ?? ''}:${dragEnabled}:${showAuthor}`}
         />
       </SwipeTabs>
 
@@ -592,6 +598,7 @@ export function LibraryScreen() {
           <Cover
             manga={dragManga}
             width={coverWidth}
+            subtitle={showAuthor ? libraryAuthorOf(dragManga) || undefined : undefined}
             downloaded={downloadCounts.get(
               downloadTitleKey(dragManga.sourceId, dragManga.url),
             )}
@@ -609,6 +616,7 @@ interface SortableLibraryCoverProps {
   index: number;
   width: number;
   height: number;
+  subtitle?: string;
   downloaded?: number;
   dragEnabled: boolean;
   dragging: boolean;
@@ -625,6 +633,7 @@ function SortableLibraryCover({
   index,
   width,
   height,
+  subtitle,
   downloaded,
   dragEnabled,
   dragging,
@@ -681,7 +690,13 @@ function SortableLibraryCover({
 
   const body = (
     <View style={[styles.sortableItem, { width, height }, dragging && styles.draggingItem]}>
-      <Cover manga={manga} width={width} downloaded={downloaded} onPress={onPress} />
+      <Cover
+        manga={manga}
+        width={width}
+        subtitle={subtitle}
+        downloaded={downloaded}
+        onPress={onPress}
+      />
       {target ? (
         <View
           pointerEvents="none"
