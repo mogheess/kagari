@@ -15,6 +15,7 @@ describe('parseMarkdown', () => {
           { kind: 'break' },
           { kind: 'text', text: 'second line.' },
         ],
+        gapAfter: true,
       },
       { kind: 'paragraph', children: [{ kind: 'text', text: 'Next paragraph.' }] },
     ]);
@@ -116,6 +117,12 @@ describe('parseInline', () => {
     expect(parseInline('snake_case_name &amp; &#169;')).toEqual([
       { kind: 'text', text: 'snake_case_name & \u00A9' },
     ]);
+  });
+
+  test('keeps runs of markers that have no partner', () => {
+    for (const text of ['Part one *** part two', '★ ___ ★', 'Kill la Kill***', 'a ** b']) {
+      expect(parseInline(text)).toEqual([{ kind: 'text', text }]);
+    }
   });
 
   test('supports escaped markers', () => {

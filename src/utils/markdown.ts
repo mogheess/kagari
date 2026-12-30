@@ -18,7 +18,8 @@ export type InlineToken =
   | { kind: 'link'; url: string; children: InlineToken[] }
   | { kind: 'image'; alt: string; url: string };
 
-export type MarkdownBlock =
+/** `gapAfter`: the source left a blank line between this block and the next. */
+export type MarkdownBlock = { gapAfter?: boolean } & (
   | { kind: 'heading'; level: number; children: InlineToken[] }
   | { kind: 'paragraph'; children: InlineToken[] }
   | {
@@ -30,7 +31,8 @@ export type MarkdownBlock =
     }
   | { kind: 'quote'; depth: number; children: InlineToken[] }
   | { kind: 'code'; text: string }
-  | { kind: 'rule' };
+  | { kind: 'rule' }
+);
 
 const ENTITIES: Record<string, string> = {
   amp: '&',
@@ -316,7 +318,8 @@ export function parseInline(input: string): InlineToken[] {
       const prev = input[i - 1] ?? '';
       const next = input[i + 1] ?? '';
       const intrawordUnderscore = ch === '_' && /\w/.test(prev) && /\w/.test(next);
-      if (next && next !== ' ' && next !== '\n' && !intrawordUnderscore) {
+      // A doubled marker that didn't close above is plain text ("★ *** ★").
+      if (next && next !== ch && next !== ' ' && next !== '\n' && !intrawordUnderscore) {
         const close = findSingleClosing(input, i + 1, ch);
         if (close !== -1) {
           flush();
@@ -395,6 +398,8 @@ export function parseMarkdown(source: string): MarkdownBlock[] {
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) {
+      const previous = blocks[blocks.length - 1];
+      if (previous) previous.gapAfter = true;
       i += 1;
       continue;
     }
