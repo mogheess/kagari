@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
+  Keyboard,
   Modal,
   PanResponder,
+  Platform,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -43,17 +45,21 @@ export function BottomSheet({
   onClose,
   style,
   scrollable = false,
+  avoidKeyboard = false,
   children,
 }: {
   visible: boolean;
   onClose: () => void;
   style?: StyleProp<ViewStyle>;
   scrollable?: boolean;
+  /** Lift the panel above the keyboard while one is open. */
+  avoidKeyboard?: boolean;
   children: React.ReactNode;
 }) {
   const { height: windowHeight } = useWindowDimensions();
   const [mounted, setMounted] = useState(visible);
   const [sheetHeight, setSheetHeight] = useState(0);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   // How far the panel sits below its resting place: 0 open, its height closed.
   const offset = useRef(new Animated.Value(windowHeight)).current;
   const frame = useRef({ top: 0, height: 0 });
@@ -114,8 +120,23 @@ export function BottomSheet({
     if (!mounted) {
       frame.current = { top: 0, height: 0 };
       offset.setValue(windowHeight);
+      setKeyboardHeight(0);
     }
   }, [mounted, offset, windowHeight]);
+
+  useEffect(() => {
+    if (!avoidKeyboard || !visible) return;
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const show = Keyboard.addListener(showEvent, e =>
+      setKeyboardHeight(e.endCoordinates.height),
+    );
+    const hide = Keyboard.addListener(hideEvent, () => setKeyboardHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [avoidKeyboard, visible]);
 
   const responder = useMemo(() => {
     const settle = () =>
@@ -167,7 +188,11 @@ export function BottomSheet({
       <Animated.View
         {...responder.panHandlers}
         onLayout={onLayout}
-        style={[style, { transform: [{ translateY: offset }] }]}
+        style={[
+          style,
+          keyboardHeight > 0 ? { bottom: keyboardHeight } : null,
+          { transform: [{ translateY: offset }] },
+        ]}
       >
         {children}
       </Animated.View>

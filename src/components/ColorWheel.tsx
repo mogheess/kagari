@@ -81,21 +81,27 @@ function GradientSlider({
 }) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
+  // Screen x of the track's left edge, so moves outside it still clamp at 0/1.
+  const originRef = useRef(0);
   const widthRef = useRef(0);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
   const responder = useMemo(() => {
-    const update = (x: number) => {
+    const update = (pageX: number) => {
       const trackWidth = widthRef.current;
       if (trackWidth <= 0) return;
-      onChangeRef.current(Math.min(1, Math.max(0, x / trackWidth)));
+      onChangeRef.current(Math.min(1, Math.max(0, (pageX - originRef.current) / trackWidth)));
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: e => update(e.nativeEvent.locationX),
-      onPanResponderMove: e => update(e.nativeEvent.locationX),
+      onPanResponderGrant: e => {
+        const { pageX, locationX } = e.nativeEvent;
+        originRef.current = pageX - locationX;
+        update(pageX);
+      },
+      onPanResponderMove: e => update(e.nativeEvent.pageX),
       // The sheet behind us drags down on moves; keep the gesture while picking.
       onPanResponderTerminationRequest: () => false,
     });
@@ -164,8 +170,11 @@ export function ColorWheel({
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
+  const wheelOrigin = useRef({ x: 0, y: 0 });
   const wheelResponder = useMemo(() => {
-    const update = (x: number, y: number) => {
+    const update = (pageX: number, pageY: number) => {
+      const x = pageX - wheelOrigin.current.x;
+      const y = pageY - wheelOrigin.current.y;
       const dx = x - WHEEL_CENTER;
       const dy = y - WHEEL_CENTER;
       const saturation = Math.min(1, Math.sqrt(dx * dx + dy * dy) / WHEEL_RADIUS);
@@ -176,8 +185,12 @@ export function ColorWheel({
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: e => update(e.nativeEvent.locationX, e.nativeEvent.locationY),
-      onPanResponderMove: e => update(e.nativeEvent.locationX, e.nativeEvent.locationY),
+      onPanResponderGrant: e => {
+        const { pageX, pageY, locationX, locationY } = e.nativeEvent;
+        wheelOrigin.current = { x: pageX - locationX, y: pageY - locationY };
+        update(pageX, pageY);
+      },
+      onPanResponderMove: e => update(e.nativeEvent.pageX, e.nativeEvent.pageY),
       onPanResponderTerminationRequest: () => false,
     });
   }, []);

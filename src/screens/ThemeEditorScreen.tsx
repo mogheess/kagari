@@ -12,7 +12,7 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTheme, useAppearance } from '../theme/ThemeProvider';
 import type { ColorScheme } from '../theme/tokens';
-import { DEFAULT_THEME_ID } from '../theme/themes';
+import { DEFAULT_THEME_ID, applyAmoled } from '../theme/themes';
 import {
   createCustomTheme,
   deleteCustomTheme,
@@ -30,6 +30,12 @@ import { contrastRatio, normalizeHexColor } from '../utils/color';
 import type { RootStackParamList } from '../navigation/types';
 
 type FieldKey = keyof ThemeCore;
+
+const AMOLED_NOTES: Partial<Record<FieldKey, string>> = {
+  bg: 'Only tints muted and faint text while Pure black is on',
+  surface: 'Ignored while Pure black is on',
+  elevated: 'Ignored while Pure black is on',
+};
 
 const FIELDS: { key: FieldKey; label: string; hint: string }[] = [
   { key: 'bg', label: 'Background', hint: 'The app canvas behind everything' },
@@ -88,7 +94,11 @@ export function ThemeEditorScreen() {
     return { valid: ok, palettes: result };
   }, [draft]);
 
-  const preview = useMemo(() => derivePalette(draft[scheme], scheme), [draft, scheme]);
+  const amoledOverrides = appearance.amoled && scheme === 'dark';
+  const preview = useMemo(() => {
+    const derived = derivePalette(draft[scheme], scheme);
+    return amoledOverrides ? applyAmoled(derived) : derived;
+  }, [draft, scheme, amoledOverrides]);
   const lowContrast =
     contrastRatio(preview.text, preview.bg) < 4.5 ||
     contrastRatio(preview.onAccent, preview.accent) < 3;
@@ -208,6 +218,24 @@ export function ThemeEditorScreen() {
           })}
         </View>
 
+        {amoledOverrides ? (
+          <View
+            style={[
+              styles.infoBox,
+              { backgroundColor: theme.colors.surface, borderColor: theme.colors.border },
+            ]}
+          >
+            <Text style={[styles.infoTitle, { color: theme.colors.text }]}>
+              Pure black is on
+            </Text>
+            <Text style={[styles.infoText, { color: theme.colors.textMuted }]}>
+              In dark mode Surface and Elevated are replaced by Pure black, and Background
+              only still tints muted and faint text. Turn Pure black off in Appearance to
+              use them.
+            </Text>
+          </View>
+        ) : null}
+
         <View
           style={[
             styles.preview,
@@ -220,7 +248,29 @@ export function ThemeEditorScreen() {
               { backgroundColor: preview.surface, borderColor: preview.border },
             ]}
           >
-            <View style={[styles.previewBar, { backgroundColor: preview.accent }]} />
+            <View style={styles.previewTopRow}>
+              <View style={[styles.previewBar, { backgroundColor: preview.accent }]} />
+              <View
+                style={[
+                  styles.previewElevated,
+                  { backgroundColor: preview.elevated, borderColor: preview.border },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.previewElevatedLine,
+                    { backgroundColor: preview.textMuted },
+                  ]}
+                />
+                <View
+                  style={[
+                    styles.previewElevatedLine,
+                    styles.previewElevatedLineShort,
+                    { backgroundColor: preview.textFaint },
+                  ]}
+                />
+              </View>
+            </View>
             <View style={[styles.previewLine, { backgroundColor: preview.text }]} />
             <View
               style={[
@@ -245,6 +295,7 @@ export function ThemeEditorScreen() {
         {FIELDS.map(field => {
           const raw = draft[scheme][field.key];
           const normalized = normalizeHexColor(raw);
+          const amoledNote = amoledOverrides ? AMOLED_NOTES[field.key] : undefined;
           return (
             <Pressable
               key={field.key}
@@ -275,6 +326,11 @@ export function ThemeEditorScreen() {
                 <Text style={[styles.fieldHint, { color: theme.colors.textFaint }]}>
                   {field.hint}
                 </Text>
+                {amoledNote ? (
+                  <Text style={[styles.fieldWarning, { color: theme.colors.danger }]}>
+                    {amoledNote}
+                  </Text>
+                ) : null}
               </View>
               <Icon name="chevronRight" size={18} color={theme.colors.textFaint} />
             </Pressable>
@@ -380,10 +436,25 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+  infoBox: {
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 12,
+    marginBottom: 12,
+    gap: 4,
+  },
+  infoTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  infoText: {
+    fontSize: 12,
+    lineHeight: 17,
+  },
   preview: {
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    padding: 14,
+    padding: 18,
     marginBottom: 10,
   },
   previewCard: {
@@ -392,10 +463,32 @@ const styles = StyleSheet.create({
     gap: 8,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  previewTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
   previewBar: {
     width: 32,
     height: 5,
     borderRadius: 999,
+  },
+  previewElevated: {
+    width: 68,
+    height: 28,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 8,
+    justifyContent: 'center',
+    gap: 4,
+  },
+  previewElevatedLine: {
+    height: 3,
+    borderRadius: 999,
+  },
+  previewElevatedLineShort: {
+    width: '55%',
   },
   previewLine: {
     width: '82%',
@@ -442,6 +535,11 @@ const styles = StyleSheet.create({
   fieldHint: {
     fontSize: 11.5,
     marginTop: 2,
+  },
+  fieldWarning: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    marginTop: 3,
   },
   deleteBtn: {
     flexDirection: 'row',

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 import { COLOR_SWATCHES } from '../theme/swatches';
@@ -46,9 +46,13 @@ export function ColorPickerSheet({
   }, [visible, value]);
 
   const normalized = normalizeHexColor(draft);
+  const close = () => {
+    Keyboard.dismiss();
+    onClose();
+  };
   const choose = (hex: string) => {
     onSelect(hex);
-    onClose();
+    close();
   };
   const applyHsv = (next: Hsv) => {
     setHsv(next);
@@ -64,7 +68,8 @@ export function ColorPickerSheet({
   return (
     <BottomSheet
       visible={visible}
-      onClose={onClose}
+      onClose={close}
+      avoidKeyboard
       style={[
         styles.sheet,
         {
@@ -86,7 +91,7 @@ export function ColorPickerSheet({
 
       <View style={styles.grid}>
         {COLOR_SWATCHES.map(hex => {
-          const selected = normalized === hex;
+          const selected = normalized === hex.toLowerCase();
           return (
             <Pressable
               key={hex}
