@@ -611,6 +611,9 @@ patches/                       patch-package patches (react-native-screens)
   `src/theme/tokens.ts` and give it a value in every palette in `themes.ts`.
 - **TypeScript strict, no `any`.** Use the DTO types in `src/engine/types.ts`.
 - **Engine access only via `getEngine()`.** Don't import `nativeEngine` from UI.
+- **No NUL in strings sent to native.** The JS stores key things by
+  `sourceId\0url`, but the bridge cuts a string at the first NUL, so native only
+  sees the source id. Swap the separator before the call (`saveCustomCover`).
 - **DTO changes are two-sided.** Editing `types.ts` usually means editing
   `Dtos.kt` (and the mappers) to match. Keep field names identical.
 - **Persisted state goes through a store** in `src/store` / `src/library`, not

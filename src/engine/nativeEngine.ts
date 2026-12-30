@@ -213,7 +213,10 @@ export function createNativeEngine(): Engine | null {
       if (typeof Native.saveCustomCover !== 'function') {
         throw new Error('Custom covers need a newer build of the app.');
       }
-      return await Native.saveCustomCover(uri, key);
+      // Native names the file after this key, and strings are cut at a NUL on
+      // the way there: with the usual `sourceId\0url` key, every title of a
+      // source shared one file and each new cover deleted the last.
+      return await Native.saveCustomCover(uri, key.split('\0').join('|'));
     },
     async downloadPage(sourceId, chapterUrl, page: PageDto, meta?: DownloadMeta) {
       if (typeof Native.downloadPage !== 'function') {
