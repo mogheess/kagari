@@ -375,10 +375,18 @@ When you add a new persisted store, follow the favorites pattern (in-memory stat
   sits on the right. The **All** chip can be hidden when you have categories
   (option in Library), and home sections can be **disabled rather than deleted**.
   Custom collection covers are supported (`src/library/collectionCovers.ts`).
+  The shelf sorts by name, author, date added or a **custom order** dragged into
+  place (`src/library/librarySort.ts`, `LibrarySortSheet`); titles without an
+  author go last either way.
 - **MangaDetail**: bookmark toggles favorite; long-press (or the "Add to category"
   row) opens `CategoryAssignSheet` to assign categories. Shows the **source the
   title came from** with a **Migrate** action (`src/library/migrate.ts` — moves a
   title to another source and carries over history; prompts on a duplicate).
+  Tapping the title copies it. Tapping the cover picks a **custom cover**
+  (`src/library/mangaCovers.ts`, files in `filesDir/custom_covers/`), as does
+  "Use as cover" in the reader's page menu; draw covers through `useMangaCover`
+  so it shows everywhere. Descriptions are Markdown (`src/utils/markdown.ts`,
+  `Markdown`).
   **Resume** jumps to where you left off (`src/library/chapterProgress.ts`), and
   chapters can be sorted **newest/oldest first**, remembered per title
   (`src/library/chapterSort.ts`). When the chapters come from
