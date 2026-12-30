@@ -5,10 +5,13 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -101,8 +104,43 @@ class SourceWebViewActivity : Activity() {
         root.addView(progress)
         root.addView(view)
         setContentView(root)
+        fitSystemBars(root, bar, view)
 
         view.loadUrl(url)
+    }
+
+    /**
+     * Android 15 draws every app edge to edge, which put the toolbar under the
+     * status bar, where its buttons can't be tapped. The toolbar's background
+     * runs up behind the status bar and its contents move below it; the page
+     * stops above the navigation bar and the keyboard. Older versions already
+     * lay the window out between the bars, so they need none of this.
+     */
+    private fun fitSystemBars(root: View, bar: View, page: View) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        // Light icons: both bars sit over this screen's dark colours, whatever
+        // the phone's theme.
+        val lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(0, lightBars)
+
+        val left = bar.paddingLeft
+        val top = bar.paddingTop
+        val right = bar.paddingRight
+        val bottom = bar.paddingBottom
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val safe = insets.getInsets(
+                WindowInsets.Type.systemBars() or
+                    WindowInsets.Type.displayCutout() or
+                    WindowInsets.Type.ime(),
+            )
+            bar.setPadding(left + safe.left, top + safe.top, right + safe.right, bottom)
+            page.layoutParams = (page.layoutParams as LinearLayout.LayoutParams).apply {
+                setMargins(safe.left, 0, safe.right, safe.bottom)
+            }
+            // Consumed, so the WebView doesn't make room for the same bars again.
+            WindowInsets.CONSUMED
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
