@@ -13,8 +13,13 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: '0.7.2',
-    date: '2026-12-28',
+    date: '2026-12-30',
     highlights: [
+      'Sort your library by name, author or date added, or hold and drag covers into your own order.',
+      'Set your own cover for a title: tap its cover on the title page and pick an image, or choose Use as cover in the reader’s page menu.',
+      'Tap a title on its page to copy it.',
+      'Descriptions show bold text, lists and links you can tap, instead of the raw symbols.',
+      'Favorite languages come first in language filters, in the order you pick, and you can hide the rest. Find it in Profile → Favorite languages.',
       'The page menu shows a preview of the page it acts on, with arrows to step to the previous or next page, into the next or previous chapter too.',
       'Holding a page to open its menu takes a little longer, so a resting thumb opens it less often. Turn it off in the reader settings with Hold page for menu; the ⋯ in the top bar always opens it.',
       'Global search: Select all and Clear all for the sources in your languages.',
