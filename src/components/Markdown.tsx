@@ -187,7 +187,7 @@ export function Markdown({ text, numberOfLines, style }: MarkdownProps) {
   };
   const children: React.ReactNode[] = [];
   blocks.forEach((block, index) => {
-    if (index > 0) children.push('\n');
+    if (index > 0) children.push(blocks[index - 1].gapAfter ? '\n\n' : '\n');
     children.push(renderBlock(block, `block-${index}`, colors));
   });
 
