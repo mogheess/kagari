@@ -19,6 +19,7 @@ export type IconName =
   | 'grid'
   | 'list'
   | 'filter'
+  | 'sort'
   | 'drag'
   | 'plus'
   | 'minus'
@@ -185,6 +186,14 @@ function renderPaths(
       );
     case 'filter':
       return <Path {...c} d="M3 5h18l-7 8v6l-4-2v-4z" />;
+    case 'sort':
+      return (
+        <>
+          <Line {...c} x1={4} y1={6} x2={20} y2={6} />
+          <Line {...c} x1={4} y1={12} x2={15} y2={12} />
+          <Line {...c} x1={4} y1={18} x2={10} y2={18} />
+        </>
+      );
     case 'drag':
       return (
         <>

@@ -25,6 +25,7 @@ import {
   updateToManga,
   type LibraryUpdate,
 } from '../library/libraryUpdates';
+import { useMangaCover } from '../library/mangaCovers';
 import { getEngine } from '../engine';
 import { seededColor } from '../utils/color';
 import type { RootStackParamList } from '../navigation/types';
@@ -291,14 +292,15 @@ function UpdateRow({
   onRemove: () => void;
 }) {
   const theme = useTheme();
-  const tint = seededColor(update.thumbnailUrl ?? update.title, 0.5, 0.3);
+  const coverUri = useMangaCover(update.sourceId, update.mangaUrl, update.thumbnailUrl);
+  const tint = seededColor(coverUri ?? update.title, 0.5, 0.3);
   const countLabel = update.newCount > 1 ? `${update.newCount} new chapters` : '1 new chapter';
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [styles.row, { opacity: pressed ? 0.7 : 1 }]}>
       <View style={[styles.thumb, { backgroundColor: tint }]}>
-        {update.thumbnailUrl ? (
+        {coverUri ? (
           <RemoteImage
-            uri={update.thumbnailUrl}
+            uri={coverUri}
             sourceId={update.sourceId}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
@@ -338,16 +340,17 @@ function HistoryRow({
   onRemove: () => void;
 }) {
   const theme = useTheme();
-  const tint = seededColor(entry.thumbnailUrl ?? entry.title, 0.5, 0.3);
+  const coverUri = useMangaCover(entry.sourceId, entry.mangaUrl, entry.thumbnailUrl);
+  const tint = seededColor(coverUri ?? entry.title, 0.5, 0.3);
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [styles.row, { opacity: pressed ? 0.7 : 1 }]}
     >
       <View style={[styles.thumb, { backgroundColor: tint }]}>
-        {entry.thumbnailUrl ? (
+        {coverUri ? (
           <RemoteImage
-            uri={entry.thumbnailUrl}
+            uri={coverUri}
             sourceId={entry.sourceId}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"

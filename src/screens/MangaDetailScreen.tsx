@@ -16,6 +16,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
+import Clipboard from '@react-native-clipboard/clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSources, useSourcesLoaded } from '../sources/sourcesStore';
 import { needsHumanCheck } from '../engine/errors';
@@ -27,6 +28,7 @@ import { getEngine } from '../engine';
 import { peekManga, loadMangaDetails, loadChapters, invalidateManga } from '../engine/mangaCache';
 import { Icon, type IconName } from '../components/Icon';
 import { Skeleton } from '../components/Skeleton';
+import { Markdown } from '../components/Markdown';
 import { RemoteImage } from '../components/RemoteImage';
 import { CategoryAssignSheet } from '../components/CategoryAssignSheet';
 import { SourcePickerSheet } from '../components/SourcePickerSheet';
@@ -36,6 +38,7 @@ import {
   toggleFavorite,
   useFavorite,
   setMangaCategories,
+  updateFavoriteMetadata,
   findFavoritesByTitle,
   favoriteToManga,
   type FavoriteManga,
@@ -72,6 +75,13 @@ import {
   withoutHiddenScanlators,
 } from '../library/scanlatorFilters';
 import { setOldestFirst, useOldestFirst } from '../library/chapterSort';
+import {
+  clearMangaCover,
+  mangaCoverKey,
+  setMangaCover,
+  useCustomCover,
+  useMangaCovers,
+} from '../library/mangaCovers';
 import type { MangaDto, ChapterDto } from '../engine/types';
 
 function notify(message: string): void {
@@ -133,6 +143,9 @@ export function MangaDetailScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const sortAsc = useOldestFirst(params.sourceId, params.mangaUrl);
   const [sourceSheet, setSourceSheet] = useState(false);
+  const [coverSheet, setCoverSheet] = useState(false);
+  const [coverBusy, setCoverBusy] = useState(false);
+  const customCover = useCustomCover(params.sourceId, params.mangaUrl);
   const [migratePick, setMigratePick] = useState(false);
   const [migrating, setMigrating] = useState(false);
   const [migrateTarget, setMigrateTarget] = useState<{
@@ -206,10 +219,12 @@ export function MangaDetailScreen() {
       title: details.title || params.preview.title,
       thumbnailUrl: details.thumbnailUrl ?? params.preview.thumbnailUrl,
       author: details.author ?? params.preview.author,
+      artist: details.artist ?? params.preview.artist,
     };
   }, [details, params.preview]);
 
-  const tint = seededColor(manga?.thumbnailUrl ?? manga?.title ?? 'x', 0.5, 0.32);
+  const coverUri = customCover ?? manga?.thumbnailUrl;
+  const tint = seededColor(coverUri ?? manga?.title ?? 'x', 0.5, 0.32);
   const backdropHeight = Math.round(width * 0.78);
   const progressMap = useChapterProgress();
   const favorite = useFavorite(params.sourceId, params.mangaUrl);
@@ -218,6 +233,17 @@ export function MangaDetailScreen() {
   const assignedNames = categories
     .filter(c => favorite?.categoryIds.includes(c.id))
     .map(c => c.name);
+
+  useEffect(() => {
+    if (!favorite || !manga) return;
+    updateFavoriteMetadata(params.sourceId, params.mangaUrl, {
+      title: manga.title,
+      thumbnailUrl: manga.thumbnailUrl,
+      author: manga.author,
+      artist: manga.artist,
+      memo: manga.memo,
+    });
+  }, [favorite, manga, params.sourceId, params.mangaUrl]);
 
   const allSources = useSources();
   const sourcesLoaded = useSourcesLoaded();
@@ -496,6 +522,31 @@ export function MangaDetailScreen() {
     });
   };
 
+  const onPickCover = useCallback(async () => {
+    setCoverSheet(false);
+    try {
+      const picked = await getEngine().pickCoverImage();
+      if (!picked) return;
+      setCoverBusy(true);
+      const saved = await getEngine().saveCustomCover(
+        picked,
+        mangaCoverKey(params.sourceId, params.mangaUrl),
+      );
+      setMangaCover(params.sourceId, params.mangaUrl, saved);
+      notify('Cover updated');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Could not update cover');
+    } finally {
+      setCoverBusy(false);
+    }
+  }, [params.sourceId, params.mangaUrl]);
+
+  const onResetCover = useCallback(() => {
+    setCoverSheet(false);
+    clearMangaCover(params.sourceId, params.mangaUrl);
+    notify('Cover reset to default');
+  }, [params.sourceId, params.mangaUrl]);
+
   const onOpenInBrowser = useCallback(async () => {
     setSourceSheet(false);
     try {
@@ -773,9 +824,9 @@ export function MangaDetailScreen() {
           <View onLayout={e => setHeaderHeight(e.nativeEvent.layout.height)}>
             {/* Backdrop */}
             <View style={{ height: backdropHeight }}>
-              {manga?.thumbnailUrl ? (
+              {coverUri ? (
                 <RemoteImage
-                  uri={manga.thumbnailUrl}
+                  uri={coverUri}
                   sourceId={params.sourceId}
                   blurRadius={28}
                   style={StyleSheet.absoluteFill}
@@ -798,20 +849,53 @@ export function MangaDetailScreen() {
 
             {/* Header block */}
             <View style={[styles.headerRow, { marginTop: -backdropHeight * 0.42 }]}>
-              {manga?.thumbnailUrl ? (
-                <RemoteImage
-                  uri={manga.thumbnailUrl}
-                  sourceId={params.sourceId}
-                  style={[styles.cover, { borderColor: theme.colors.border }]}
-                  fallback={<Skeleton width={108} height={158} radius={12} />}
-                />
-              ) : (
-                <Skeleton width={108} height={158} radius={12} />
-              )}
+              <Pressable
+                onPress={() => setCoverSheet(true)}
+                disabled={coverBusy}
+                accessibilityRole="button"
+                accessibilityLabel="Change cover art"
+                accessibilityHint="Pick a local image or reset the cover"
+                style={({ pressed }) => [styles.coverPress, { opacity: pressed ? 0.8 : 1 }]}
+              >
+                {coverUri ? (
+                  <RemoteImage
+                    uri={coverUri}
+                    sourceId={params.sourceId}
+                    style={[styles.cover, { borderColor: theme.colors.border }]}
+                    fallback={<Skeleton width={108} height={158} radius={12} />}
+                  />
+                ) : (
+                  <Skeleton width={108} height={158} radius={12} />
+                )}
+                <View
+                  style={[
+                    styles.coverEditBadge,
+                    { backgroundColor: theme.colors.surface, borderColor: theme.colors.border },
+                  ]}
+                >
+                  {coverBusy ? (
+                    <ActivityIndicator size="small" color={theme.colors.text} />
+                  ) : (
+                    <Icon name="edit" size={13} color={theme.colors.text} />
+                  )}
+                </View>
+              </Pressable>
               <View style={styles.headerMeta}>
-                <Text numberOfLines={3} style={[theme.typography.title, { color: theme.colors.text }]}>
-                  {manga?.title ?? 'Loading\u2026'}
-                </Text>
+                <Pressable
+                  onPress={() => {
+                    if (!manga?.title) return;
+                    Clipboard.setString(manga.title);
+                    notify('Title copied to clipboard');
+                  }}
+                  disabled={!manga?.title}
+                  accessibilityRole="button"
+                  accessibilityHint="Copies the title to the clipboard"
+                  style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+                >
+                  <Text numberOfLines={3} style={[theme.typography.title, { color: theme.colors.text }]}>
+                    {manga?.title ?? 'Loading\u2026'}
+                  </Text>
+                </Pressable>
                 {manga?.author ? (
                   <Text style={{ color: theme.colors.textMuted, marginTop: 4 }}>{manga.author}</Text>
                 ) : null}
@@ -901,12 +985,11 @@ export function MangaDetailScreen() {
             {/* Description */}
             {manga?.description ? (
               <Pressable onPress={() => setExpanded(e => !e)} style={styles.descWrap}>
-                <Text
+                <Markdown
+                  text={manga.description}
                   numberOfLines={expanded ? undefined : 3}
-                  style={[theme.typography.body, { color: theme.colors.textMuted }]}
-                >
-                  {manga.description}
-                </Text>
+                  style={{ color: theme.colors.textMuted }}
+                />
                 <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={16} color={theme.colors.textFaint} />
               </Pressable>
             ) : null}
@@ -1129,6 +1212,14 @@ export function MangaDetailScreen() {
           setMigratePick(true);
         }}
         onClose={() => setSourceSheet(false)}
+      />
+
+      <CoverOptionsSheet
+        visible={coverSheet}
+        hasCustomCover={!!customCover}
+        onPick={onPickCover}
+        onReset={onResetCover}
+        onClose={() => setCoverSheet(false)}
       />
 
       <SourcePickerSheet
@@ -1399,6 +1490,79 @@ function SourceActionsSheet({
   );
 }
 
+function CoverOptionsSheet({
+  visible,
+  hasCustomCover,
+  onPick,
+  onReset,
+  onClose,
+}: {
+  visible: boolean;
+  hasCustomCover: boolean;
+  onPick: () => void;
+  onReset: () => void;
+  onClose: () => void;
+}) {
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const items: { key: string; icon: IconName; label: string; hint: string; onPress: () => void }[] = [
+    {
+      key: 'pick',
+      icon: 'image',
+      label: 'Choose from device',
+      hint: 'Use a local image as this title’s cover',
+      onPress: onPick,
+    },
+  ];
+  if (hasCustomCover) {
+    items.push({
+      key: 'reset',
+      icon: 'refresh',
+      label: 'Reset to default',
+      hint: 'Go back to the source’s cover',
+      onPress: onReset,
+    });
+  }
+  return (
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      style={[
+        styles.sheet,
+        { backgroundColor: theme.colors.bg, paddingBottom: insets.bottom + 10, borderColor: theme.colors.border },
+      ]}
+    >
+      <View style={styles.grabber} />
+      <Text style={[theme.typography.heading, styles.sheetTitle, { color: theme.colors.text }]}>
+        Cover art
+      </Text>
+      <Text style={[styles.sheetSub, { color: theme.colors.textMuted }]}>
+        Pick a local image, or use a reader page as the cover from its page options menu.
+      </Text>
+      {items.map(item => (
+        <Pressable
+          key={item.key}
+          onPress={item.onPress}
+          style={({ pressed }) => [
+            styles.actionRow,
+            { backgroundColor: pressed ? theme.colors.surface : 'transparent' },
+          ]}
+        >
+          <Icon name={item.icon} size={20} color={theme.colors.text} />
+          <View style={styles.sheetRowText}>
+            <Text style={[theme.typography.bodyStrong, { color: theme.colors.text }]}>
+              {item.label}
+            </Text>
+            <Text style={[styles.sheetRowHint, { color: theme.colors.textMuted }]}>
+              {item.hint}
+            </Text>
+          </View>
+        </Pressable>
+      ))}
+    </BottomSheet>
+  );
+}
+
 /**
  * Confirms a migration once a match is found. Lets the user replace the original
  * (move + remove) or keep both, and explains that progress/categories/history
@@ -1503,6 +1667,7 @@ function DuplicateAddSheet({
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const customCovers = useMangaCovers();
   const list = candidates ?? [];
   const visible = list.length > 0;
   const multiple = list.length > 1;
@@ -1531,8 +1696,8 @@ function DuplicateAddSheet({
       </Text>
       <ScrollView style={styles.pickList} keyboardShouldPersistTaps="handled">
         {list.map(c => {
-
-const tint = seededColor(c.thumbnailUrl ?? c.title, 0.5, 0.3);
+          const coverUri = customCovers[mangaCoverKey(c.sourceId, c.url)] ?? c.thumbnailUrl;
+          const tint = seededColor(coverUri ?? c.title, 0.5, 0.3);
           return (
             <Pressable
               key={`${c.sourceId}\u0000${c.url}`}
@@ -1540,8 +1705,8 @@ const tint = seededColor(c.thumbnailUrl ?? c.title, 0.5, 0.3);
               style={({ pressed }) => [styles.pickRow, { backgroundColor: pressed ? theme.colors.surface : 'transparent' }]}
             >
               <View style={[styles.pickThumb, { backgroundColor: tint }]}>
-                {c.thumbnailUrl ? (
-                  <RemoteImage uri={c.thumbnailUrl} sourceId={c.sourceId} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                {coverUri ? (
+                  <RemoteImage uri={coverUri} sourceId={c.sourceId} style={StyleSheet.absoluteFill} resizeMode="cover" />
                 ) : null}
               </View>
               <View style={{ flex: 1 }}>
@@ -1597,6 +1762,7 @@ function MigrateResultPickSheet({
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const customCovers = useMangaCovers();
   const results = data?.results ?? [];
   return (
     <BottomSheet
@@ -1618,8 +1784,8 @@ function MigrateResultPickSheet({
 
       <ScrollView style={styles.pickList} keyboardShouldPersistTaps="handled">
         {results.map(m => {
-
-const tint = seededColor(m.thumbnailUrl ?? m.title, 0.5, 0.3);
+          const coverUri = customCovers[mangaCoverKey(m.sourceId, m.url)] ?? m.thumbnailUrl;
+          const tint = seededColor(coverUri ?? m.title, 0.5, 0.3);
           return (
             <Pressable
               key={m.url}
@@ -1627,8 +1793,8 @@ const tint = seededColor(m.thumbnailUrl ?? m.title, 0.5, 0.3);
               style={({ pressed }) => [styles.pickRow, { backgroundColor: pressed ? theme.colors.surface : 'transparent' }]}
             >
               <View style={[styles.pickThumb, { backgroundColor: tint }]}>
-                {m.thumbnailUrl ? (
-                  <RemoteImage uri={m.thumbnailUrl} sourceId={m.sourceId} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                {coverUri ? (
+                  <RemoteImage uri={coverUri} sourceId={m.sourceId} style={StyleSheet.absoluteFill} resizeMode="cover" />
                 ) : null}
               </View>
               <View style={{ flex: 1 }}>
@@ -1954,11 +2120,40 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     gap: 14,
   },
+  coverPress: {
+    width: 108,
+    height: 158,
+  },
   cover: {
     width: 108,
     height: 158,
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  coverEditBadge: {
+    position: 'absolute',
+    right: 6,
+    bottom: 6,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetTitle: {
+    marginBottom: 2,
+  },
+  sheetSub: {
+    fontSize: 12.5,
+    marginBottom: 8,
+  },
+  sheetRowText: {
+    flex: 1,
+  },
+  sheetRowHint: {
+    fontSize: 12.5,
+    marginTop: 2,
   },
   headerMeta: {
     flex: 1,

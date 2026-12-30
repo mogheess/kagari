@@ -56,6 +56,9 @@ class ManhwaEngineModule(
     /** Resolved by [onActivityResult] when the storage-folder picker returns. */
     private var pickStoragePromise: Promise? = null
 
+    /** Resolved by [onActivityResult] when the custom-cover image picker returns. */
+    private var pickCoverPromise: Promise? = null
+
     /** Resolved by [onActivityResult] when the in-app WebView closes. */
     private var webViewPromise: Promise? = null
 
@@ -72,6 +75,8 @@ class ManhwaEngineModule(
         reactContext.removeActivityEventListener(this)
         pickPromise = null
         pickStoragePromise = null
+        pickCoverPromise?.resolve(null)
+        pickCoverPromise = null
         webViewPromise?.resolve(false)
         webViewPromise = null
         clearKeepScreenOn()
@@ -349,6 +354,37 @@ class ManhwaEngineModule(
         facade.fetchCover(sourceId, url)
     }
 
+    /** Opens the system image picker; resolves with a content:// URI or null if cancelled. */
+    @ReactMethod
+    fun pickCoverImage(promise: Promise) {
+        val activity = reactContext.currentActivity
+        if (activity == null) {
+            promise.reject("no_activity", "The app must be in the foreground to pick an image")
+            return
+        }
+        if (pickPromise != null || pickStoragePromise != null || pickCoverPromise != null) {
+            promise.reject("busy", "A picker is already open")
+            return
+        }
+        pickCoverPromise = promise
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            activity.startActivityForResult(intent, PICK_COVER_REQUEST)
+        } catch (e: Exception) {
+            pickCoverPromise = null
+            promise.reject("pick_failed", e.message ?: "Could not open the image picker", e)
+        }
+    }
+
+    @ReactMethod
+    fun saveCustomCover(uri: String, key: String, promise: Promise) = resolve(promise) {
+        facade.saveCustomCover(uri, key)
+    }
+
     // --- offline downloads ---
 
     @ReactMethod
@@ -402,7 +438,7 @@ class ManhwaEngineModule(
             promise.reject("no_activity", "The app must be in the foreground to pick a folder")
             return
         }
-        if (pickPromise != null || pickStoragePromise != null) {
+        if (pickPromise != null || pickStoragePromise != null || pickCoverPromise != null) {
             promise.reject("busy", "A picker is already open")
             return
         }
@@ -450,7 +486,7 @@ class ManhwaEngineModule(
             promise.reject("no_activity", "The app must be in the foreground to pick a file")
             return
         }
-        if (pickPromise != null) {
+        if (pickPromise != null || pickStoragePromise != null || pickCoverPromise != null) {
             promise.reject("busy", "A file picker is already open")
             return
         }
@@ -478,6 +514,12 @@ class ManhwaEngineModule(
             PICK_BACKUP_REQUEST -> {
                 val promise = pickPromise ?: return
                 pickPromise = null
+                val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+                promise.resolve(uri?.toString())
+            }
+            PICK_COVER_REQUEST -> {
+                val promise = pickCoverPromise ?: return
+                pickCoverPromise = null
                 val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
                 promise.resolve(uri?.toString())
             }
@@ -608,5 +650,6 @@ class ManhwaEngineModule(
         private const val PICK_BACKUP_REQUEST = 0xBAC0
         private const val PICK_STORAGE_REQUEST = 0xBAC1
         private const val WEBVIEW_REQUEST = 0xBAC2
+        private const val PICK_COVER_REQUEST = 0xBAC3
     }
 }

@@ -19,6 +19,7 @@ export interface FavoriteManga {
   title: string;
   thumbnailUrl?: string;
   author?: string;
+  artist?: string;
   addedAt: number;
   /** Category ids this manga belongs to (empty = uncategorized). */
   categoryIds: string[];
@@ -161,6 +162,7 @@ export function toggleFavorite(m: MangaDto, categoryIds: string[] = []): boolean
         title: m.title,
         thumbnailUrl: m.thumbnailUrl,
         author: m.author,
+        artist: m.artist,
         addedAt: Date.now(),
         categoryIds,
         memo: m.memo,
@@ -194,6 +196,7 @@ export function importFavorites(entries: FavoriteManga[]): number {
         // Backfill metadata we may not have had before.
         thumbnailUrl: existing.thumbnailUrl ?? incoming.thumbnailUrl,
         author: existing.author ?? incoming.author,
+        artist: existing.artist ?? incoming.artist,
         addedAt: Math.min(existing.addedAt, incoming.addedAt),
       });
     } else {
@@ -206,6 +209,47 @@ export function importFavorites(entries: FavoriteManga[]): number {
   emit();
   persist();
   return added;
+}
+
+/** Backfills metadata from a fresh details fetch without touching local fields. */
+export function updateFavoriteMetadata(
+  sourceId: string,
+  url: string,
+  meta: {
+    title?: string;
+    thumbnailUrl?: string;
+    author?: string;
+    artist?: string;
+    memo?: string;
+  },
+): void {
+  let changed = false;
+  favorites = favorites.map(f => {
+    if (f.sourceId !== sourceId || f.url !== url) return f;
+    const next: FavoriteManga = {
+      ...f,
+      title: meta.title || f.title,
+      thumbnailUrl: f.thumbnailUrl ?? meta.thumbnailUrl,
+      author: f.author ?? meta.author,
+      artist: f.artist ?? meta.artist,
+      memo: f.memo ?? meta.memo,
+    };
+    if (
+      next.title !== f.title ||
+      next.thumbnailUrl !== f.thumbnailUrl ||
+      next.author !== f.author ||
+      next.artist !== f.artist ||
+      next.memo !== f.memo
+    ) {
+      changed = true;
+      return next;
+    }
+    return f;
+  });
+  if (changed) {
+    emit();
+    persist();
+  }
 }
 
 /** Sets the category membership for a favorited manga. */
@@ -238,6 +282,7 @@ export function favoriteToManga(f: FavoriteManga): MangaDto {
     title: f.title,
     thumbnailUrl: f.thumbnailUrl,
     author: f.author,
+    artist: f.artist,
     genres: [],
     status: 'unknown' as MangaStatus,
     initialized: false,

@@ -47,6 +47,8 @@ function createUnavailableEngine(): Engine {
     resolveImage: reject,
     fetchImage: reject,
     fetchCover: (_sourceId: string, url: string) => Promise.resolve(url),
+    pickCoverImage: () => Promise.resolve(null),
+    saveCustomCover: reject,
     downloadPage: reject,
     migrateDownloadedChapter: () => Promise.resolve(0),
     getDownloadedSizes: (keys: readonly unknown[]) => Promise.resolve(keys.map(() => 0)),

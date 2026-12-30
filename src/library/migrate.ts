@@ -111,6 +111,7 @@ export function migrateManga(opts: {
       title: to.title || fromFav.title,
       thumbnailUrl: to.thumbnailUrl ?? fromFav.thumbnailUrl,
       author: to.author ?? fromFav.author,
+      artist: to.artist ?? fromFav.artist,
       addedAt: fromFav.addedAt,
       categoryIds: [...fromFav.categoryIds],
     };

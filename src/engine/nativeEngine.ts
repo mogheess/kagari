@@ -60,6 +60,8 @@ interface ManhwaEngineNative {
   resolveImage(sourceId: string, pageJson: string): Promise<string>;
   fetchImage(sourceId: string, pageJson: string, forceRefresh: boolean): Promise<string>;
   fetchCover(sourceId: string, url: string): Promise<string>;
+  pickCoverImage?(): Promise<string | null>;
+  saveCustomCover?(uri: string, key: string): Promise<string>;
   downloadPage(sourceId: string, chapterUrl: string, pageJson: string, metaJson: string | null): Promise<string>;
   migrateDownloadedChapter?(sourceId: string, chapterUrl: string, metaJson: string): Promise<string>;
   getDownloadedSizes?(keysJson: string): Promise<string>;
@@ -202,6 +204,16 @@ export function createNativeEngine(): Engine | null {
       // Fall back to the raw url on older builds without the native method.
       if (typeof Native.fetchCover !== 'function') return url;
       return await Native.fetchCover(sourceId, url);
+    },
+    async pickCoverImage() {
+      if (typeof Native.pickCoverImage !== 'function') return null;
+      return await Native.pickCoverImage();
+    },
+    async saveCustomCover(uri: string, key: string) {
+      if (typeof Native.saveCustomCover !== 'function') {
+        throw new Error('Custom covers need a newer build of the app.');
+      }
+      return await Native.saveCustomCover(uri, key);
     },
     async downloadPage(sourceId, chapterUrl, page: PageDto, meta?: DownloadMeta) {
       if (typeof Native.downloadPage !== 'function') {

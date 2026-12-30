@@ -1,7 +1,8 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
+  Animated,
   FlatList,
   ScrollView,
   Pressable,
@@ -10,18 +11,34 @@ import {
   RefreshControl,
   useWindowDimensions,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useTheme, useScreenCanvas } from '../theme/ThemeProvider';
-import { Cover } from '../components/Cover';
+import { Cover, COVER_ASPECT_RATIO } from '../components/Cover';
 import { RemoteImage } from '../components/RemoteImage';
 import { Icon } from '../components/Icon';
 import { CollectionCard } from '../components/CollectionCard';
 import { SwipeTabs } from '../components/SwipeTabs';
-import { useFavorites, favoriteToManga, reloadFavorites } from '../library/favorites';
+import { LibrarySortSheet } from '../components/LibrarySortSheet';
+import {
+  useFavorites,
+  favoriteToManga,
+  favoriteKey,
+  reloadFavorites,
+} from '../library/favorites';
 import { useCategories } from '../library/categories';
 import { downloadTitleKey, useDownloadCounts, useQueueCounts } from '../library/downloads';
+import {
+  libraryAuthorOf,
+  reorderKeys,
+  reorderSubsetOrder,
+  setCustomLibraryOrder,
+  sortLibraryFavorites,
+  useLibrarySort,
+} from '../library/librarySort';
+import { withAlpha } from '../utils/color';
 import {
   useLibraryCollections,
   useLibraryViewMode,
@@ -35,6 +52,7 @@ import {
   setCollectionCover,
   clearCollectionCover,
 } from '../library/collectionCovers';
+import { mangaCoverKey, useMangaCovers } from '../library/mangaCovers';
 import type { RootStackParamList } from '../navigation/types';
 import type { MangaDto } from '../engine/types';
 
@@ -44,6 +62,29 @@ const TAB_BAR_SPACE = 110;
 const ALL = '__all__';
 const UNCATEGORIZED = '__uncat__';
 const DOWNLOADED = '__downloaded__';
+const GRID_GAP = 12;
+const GRID_GAP_Y = 16;
+const LONG_PRESS_DRAG_MS = 350;
+const PRESS_GUARD_MS = 250;
+
+interface DragPoint {
+  x: number;
+  y: number;
+  absoluteX: number;
+  absoluteY: number;
+}
+
+interface DragTranslation {
+  translationX: number;
+  translationY: number;
+}
+
+interface DragSession {
+  key: string;
+  index: number;
+  baseLeft: number;
+  baseTop: number;
+}
 
 export function LibraryScreen() {
   const theme = useTheme();
@@ -62,10 +103,12 @@ export function LibraryScreen() {
   // empty; otherwise honour the user's preference.
   const includeAll = showAll || categories.length === 0;
 
+  const sortState = useLibrarySort();
   const [openId, setOpenId] = useState<string | null>(null);
   const [selected, setSelected] = useState<string>(ALL);
   const [refreshing, setRefreshing] = useState(false);
   const [coverPickerFor, setCoverPickerFor] = useState<LibraryCollection | null>(null);
+  const [sortOpen, setSortOpen] = useState(false);
 
   // Downloads live with their titles here, as in Mihon: a badge on each cover
   // and a "Downloaded" collection, rather than a screen of their own.
@@ -89,10 +132,17 @@ export function LibraryScreen() {
     [navigation],
   );
 
+  // Sorting belongs to the normal library grid, separate from the folder view.
+  const showSort = viewMode === 'shelf';
+  const showAuthor = showSort && sortState.mode === 'author';
+
   // --- Cover grid sizing (3 columns) ---
-  const gridGap = 12;
+  const gridGap = GRID_GAP;
   const cols = 3;
   const coverWidth = Math.floor((width - sidePad * 2 - gridGap * (cols - 1)) / cols);
+  const coverHeight = Math.round(coverWidth * COVER_ASPECT_RATIO);
+  const authorLineHeight = showAuthor ? 15 : 0;
+  const itemHeight = coverHeight + 6 + theme.typography.caption.lineHeight + authorLineHeight;
 
   const refreshControl = (
     <RefreshControl
@@ -104,6 +154,31 @@ export function LibraryScreen() {
     />
   );
 
+  const hasUncategorized = favorites.some(f => f.categoryIds.length === 0);
+  const chips: { id: string; label: string }[] = [];
+  if (includeAll) chips.push({ id: ALL, label: 'All' });
+  for (const c of categories) chips.push({ id: c.id, label: c.name });
+  if (hasUncategorized && categories.length > 0) chips.push({ id: UNCATEGORIZED, label: 'Uncategorized' });
+  if (downloaded) chips.push({ id: DOWNLOADED, label: 'Downloaded' });
+
+  const activeId = chips.some(c => c.id === selected) ? selected : chips[0]?.id ?? ALL;
+  const selIdx = Math.max(0, chips.findIndex(c => c.id === activeId));
+  const shelfList = useMemo(() => {
+    if (activeId === ALL) return favorites;
+    if (activeId === UNCATEGORIZED) return favorites.filter(f => f.categoryIds.length === 0);
+    if (activeId === DOWNLOADED) return downloaded?.items ?? [];
+    return favorites.filter(f => f.categoryIds.includes(activeId));
+  }, [activeId, favorites, downloaded]);
+  const sortedShelfList = useMemo(
+    () => sortLibraryFavorites(shelfList, sortState),
+    [shelfList, sortState],
+  );
+  const fullSortedList = useMemo(
+    () => sortLibraryFavorites(favorites, sortState),
+    [favorites, sortState],
+  );
+  const visible = useMemo(() => sortedShelfList.map(favoriteToManga), [sortedShelfList]);
+
   const renderCover = useCallback(
     ({ item }: { item: MangaDto }) => (
       <Cover
@@ -114,6 +189,146 @@ export function LibraryScreen() {
       />
     ),
     [coverWidth, openManga, downloadCounts],
+  );
+
+  const [dragSession, setDragSession] = useState<DragSession | null>(null);
+  const [dragTarget, setDragTarget] = useState<number | null>(null);
+  const dragOffset = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+  const dragSessionRef = useRef<DragSession | null>(null);
+  const dragTargetRef = useRef<number | null>(null);
+  const visibleKeysRef = useRef<string[]>([]);
+  const fullDisplayKeysRef = useRef<string[]>([]);
+  const visibleCountRef = useRef(0);
+  const rootRef = useRef<View>(null);
+  const rootOrigin = useRef({ x: 0, y: 0 });
+  const lastDragEndAt = useRef(0);
+
+  visibleKeysRef.current = visible.map(m => favoriteKey(m.sourceId, m.url));
+  fullDisplayKeysRef.current = fullSortedList.map(m => favoriteKey(m.sourceId, m.url));
+  visibleCountRef.current = visible.length;
+  const dragEnabled = showSort && sortState.mode === 'custom' && visible.length > 1;
+
+  const measureRoot = useCallback(() => {
+    rootRef.current?.measureInWindow((x, y) => {
+      rootOrigin.current = { x, y };
+    });
+  }, []);
+
+  const handleDragStart = useCallback(
+    (index: number, key: string, point: DragPoint) => {
+      const baseLeft = point.absoluteX - point.x - rootOrigin.current.x;
+      const baseTop = point.absoluteY - point.y - rootOrigin.current.y;
+      dragOffset.setValue({ x: 0, y: 0 });
+      const session: DragSession = { key, index, baseLeft, baseTop };
+      dragSessionRef.current = session;
+      dragTargetRef.current = index;
+      setDragTarget(index);
+      setDragSession(session);
+    },
+    [dragOffset],
+  );
+
+  const handleDragMove = useCallback(
+    (index: number, translation: DragTranslation) => {
+      if (!dragSessionRef.current) return;
+      dragOffset.setValue({ x: translation.translationX, y: translation.translationY });
+      const startRow = Math.floor(index / cols);
+      const startCol = index % cols;
+      const nextCol = Math.min(
+        cols - 1,
+        Math.max(0, Math.round(startCol + translation.translationX / (coverWidth + gridGap))),
+      );
+      const nextRow = Math.max(
+        0,
+        Math.round(startRow + translation.translationY / (itemHeight + GRID_GAP_Y)),
+      );
+      const count = visibleCountRef.current;
+      const next = count > 0 ? Math.min(count - 1, nextRow * cols + nextCol) : index;
+      if (next !== dragTargetRef.current) {
+        dragTargetRef.current = next;
+        setDragTarget(next);
+      }
+    },
+    [cols, coverWidth, gridGap, itemHeight, dragOffset],
+  );
+
+  const finishDrag = useCallback((commit: boolean) => {
+    const session = dragSessionRef.current;
+    if (!session) return;
+    const to = dragTargetRef.current;
+    dragSessionRef.current = null;
+    dragTargetRef.current = null;
+    setDragSession(null);
+    setDragTarget(null);
+    // A tap never opens a drag session, so only real drags suppress the tap.
+    lastDragEndAt.current = Date.now();
+    if (!commit || to == null || to === session.index) return;
+    const before = visibleKeysRef.current;
+    const after = reorderKeys(before, session.index, to);
+    setCustomLibraryOrder(reorderSubsetOrder(fullDisplayKeysRef.current, before, after));
+  }, []);
+
+  const handleDragEnd = useCallback(() => finishDrag(true), [finishDrag]);
+  const handleDragCancel = useCallback(() => finishDrag(false), [finishDrag]);
+
+  useEffect(() => {
+    if (sortState.mode === 'custom' && showSort) return;
+    if (!dragSessionRef.current) return;
+    dragSessionRef.current = null;
+    dragTargetRef.current = null;
+    setDragSession(null);
+    setDragTarget(null);
+  }, [sortState.mode, showSort]);
+
+  const dragManga = useMemo(
+    () =>
+      dragSession
+        ? visible.find(m => favoriteKey(m.sourceId, m.url) === dragSession.key)
+        : undefined,
+    [dragSession, visible],
+  );
+
+  const renderShelfCover = useCallback(
+    ({ item, index }: { item: MangaDto; index: number }) => {
+      const key = favoriteKey(item.sourceId, item.url);
+      const dragging = dragSession?.key === key;
+      const target = dragSession != null && dragTarget === index && !dragging;
+      return (
+        <SortableLibraryCover
+          manga={item}
+          index={index}
+          width={coverWidth}
+          height={itemHeight}
+          subtitle={showAuthor ? libraryAuthorOf(item) || undefined : undefined}
+          downloaded={downloadCounts.get(downloadTitleKey(item.sourceId, item.url))}
+          dragEnabled={dragEnabled}
+          dragging={dragging}
+          target={target}
+          onPress={() => {
+            if (Date.now() - lastDragEndAt.current < PRESS_GUARD_MS) return;
+            openManga(item);
+          }}
+          onDragStart={handleDragStart}
+          onDragMove={handleDragMove}
+          onDragEnd={handleDragEnd}
+          onDragCancel={handleDragCancel}
+        />
+      );
+    },
+    [
+      coverWidth,
+      itemHeight,
+      showAuthor,
+      downloadCounts,
+      dragEnabled,
+      dragSession,
+      dragTarget,
+      openManga,
+      handleDragStart,
+      handleDragMove,
+      handleDragEnd,
+      handleDragCancel,
+    ],
   );
 
   // --- Empty library: one premium empty state regardless of mode ---
@@ -177,7 +392,12 @@ export function LibraryScreen() {
   const header = (
     <View style={{ paddingTop: insets.top + 8, paddingBottom: 12 }}>
       <View style={[styles.header, { paddingHorizontal: sidePad }]}>
-        <Text style={[theme.typography.title, { color: theme.colors.text }]}>Library</Text>
+        <Text
+          numberOfLines={1}
+          style={[theme.typography.title, styles.headerTitle, { color: theme.colors.text }]}
+        >
+          Library
+        </Text>
         <View style={styles.headerActions}>
           {queue.active > 0 || queue.failed > 0 ? (
             <Pressable
@@ -207,6 +427,19 @@ export function LibraryScreen() {
               >
                 {queue.active > 0 ? queue.active : queue.failed}
               </Text>
+            </Pressable>
+          ) : null}
+          {showSort ? (
+            <Pressable
+              hitSlop={8}
+              onPress={() => setSortOpen(true)}
+              accessibilityLabel="Sort library"
+              style={[
+                styles.sortButton,
+                { backgroundColor: theme.colors.surface, borderColor: theme.colors.border },
+              ]}
+            >
+              <Icon name="sort" size={17} color={theme.colors.text} />
             </Pressable>
           ) : null}
           <View style={[styles.viewSeg, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
@@ -278,29 +511,12 @@ export function LibraryScreen() {
   }
 
   // --- Shelf view (flat grid with category chips) ---
-  const hasUncategorized = favorites.some(f => f.categoryIds.length === 0);
-  const chips: { id: string; label: string }[] = [];
-  if (includeAll) chips.push({ id: ALL, label: 'All' });
-  for (const c of categories) chips.push({ id: c.id, label: c.name });
-  if (hasUncategorized && categories.length > 0) chips.push({ id: UNCATEGORIZED, label: 'Uncategorized' });
-  if (downloaded) chips.push({ id: DOWNLOADED, label: 'Downloaded' });
-
-  // Fall back to the first chip when the current selection isn't available
-  // (e.g. "All" was just hidden).
-  const activeId = chips.some(c => c.id === selected) ? selected : chips[0]?.id ?? ALL;
-  const selIdx = Math.max(0, chips.findIndex(c => c.id === activeId));
-  const shelfList =
-    activeId === ALL
-      ? favorites
-      : activeId === UNCATEGORIZED
-        ? favorites.filter(f => f.categoryIds.length === 0)
-        : activeId === DOWNLOADED
-          ? downloaded?.items ?? []
-          : favorites.filter(f => f.categoryIds.includes(activeId));
-  const visible = shelfList.map(favoriteToManga);
-
   return (
-    <View style={{ flex: 1, backgroundColor: canvas }}>
+    <View
+      ref={rootRef}
+      onLayout={measureRoot}
+      style={{ flex: 1, backgroundColor: canvas }}
+    >
       {header}
       {chips.length > 1 ? (
         <FlatList
@@ -357,11 +573,150 @@ export function LibraryScreen() {
           contentContainerStyle={{ paddingTop: 4, paddingBottom: TAB_BAR_SPACE, gap: 16 }}
           refreshControl={refreshControl}
           ListEmptyComponent={<FolderEmpty categoryView={activeId !== ALL} />}
-          renderItem={renderCover}
+          renderItem={renderShelfCover}
+          extraData={`${dragSession?.key ?? ''}:${dragTarget ?? ''}:${dragEnabled}:${showAuthor}`}
         />
       </SwipeTabs>
+
+      {dragSession && dragManga ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.dragOverlay,
+            theme.elevation.overlay,
+            {
+              left: dragSession.baseLeft,
+              top: dragSession.baseTop,
+              width: coverWidth,
+              transform: [
+                ...dragOffset.getTranslateTransform(),
+                { scale: 1.04 },
+              ],
+            },
+          ]}
+        >
+          <Cover
+            manga={dragManga}
+            width={coverWidth}
+            subtitle={showAuthor ? libraryAuthorOf(dragManga) || undefined : undefined}
+            downloaded={downloadCounts.get(
+              downloadTitleKey(dragManga.sourceId, dragManga.url),
+            )}
+          />
+        </Animated.View>
+      ) : null}
+
+      <LibrarySortSheet visible={sortOpen} onClose={() => setSortOpen(false)} />
     </View>
   );
+}
+
+interface SortableLibraryCoverProps {
+  manga: MangaDto;
+  index: number;
+  width: number;
+  height: number;
+  subtitle?: string;
+  downloaded?: number;
+  dragEnabled: boolean;
+  dragging: boolean;
+  target: boolean;
+  onPress: () => void;
+  onDragStart: (index: number, key: string, point: DragPoint) => void;
+  onDragMove: (index: number, translation: DragTranslation) => void;
+  onDragEnd: () => void;
+  onDragCancel: () => void;
+}
+
+function SortableLibraryCover({
+  manga,
+  index,
+  width,
+  height,
+  subtitle,
+  downloaded,
+  dragEnabled,
+  dragging,
+  target,
+  onPress,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  onDragCancel,
+}: SortableLibraryCoverProps) {
+  const theme = useTheme();
+  const key = favoriteKey(manga.sourceId, manga.url);
+  // Gesture callbacks read through a ref so re-rendering the grid mid-drag
+  // doesn't rebuild the active gesture handler.
+  const handlers = useRef({
+    key,
+    index,
+    onDragStart,
+    onDragMove,
+    onDragEnd,
+    onDragCancel,
+  });
+  handlers.current = { key, index, onDragStart, onDragMove, onDragEnd, onDragCancel };
+
+  const gesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(dragEnabled)
+        .activateAfterLongPress(LONG_PRESS_DRAG_MS)
+        .runOnJS(true)
+        .onStart(e => {
+          const h = handlers.current;
+          h.onDragStart(h.index, h.key, {
+            x: e.x,
+            y: e.y,
+            absoluteX: e.absoluteX,
+            absoluteY: e.absoluteY,
+          });
+        })
+        .onUpdate(e => {
+          handlers.current.onDragMove(handlers.current.index, {
+            translationX: e.translationX,
+            translationY: e.translationY,
+          });
+        })
+        .onEnd(() => {
+          handlers.current.onDragEnd();
+        })
+        .onFinalize((_e, success) => {
+          if (!success) handlers.current.onDragCancel();
+        }),
+    [dragEnabled],
+  );
+
+  const body = (
+    <View style={[styles.sortableItem, { width, height }, dragging && styles.draggingItem]}>
+      <Cover
+        manga={manga}
+        width={width}
+        subtitle={subtitle}
+        downloaded={downloaded}
+        onPress={onPress}
+      />
+      {target ? (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.dropTarget,
+            {
+              width,
+              height: Math.round(width * COVER_ASPECT_RATIO),
+              borderColor: theme.colors.accent,
+              backgroundColor: withAlpha(theme.colors.accent, 0.14),
+              borderRadius: theme.radius.md,
+            },
+          ]}
+        />
+      ) : null}
+    </View>
+  );
+
+  if (!dragEnabled) return body;
+  return <GestureDetector gesture={gesture}>{body}</GestureDetector>;
 }
 
 function findCollection(c: LibraryCollections, id: string): LibraryCollection | undefined {
@@ -380,13 +735,15 @@ function CoverPicker({
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const customCovers = useMangaCovers();
 
   const seenArt = new Set<string>();
   const art: { uri: string; sourceId: string }[] = [];
   for (const i of collection?.items ?? []) {
-    if (i.thumbnailUrl && !seenArt.has(i.thumbnailUrl)) {
-      seenArt.add(i.thumbnailUrl);
-      art.push({ uri: i.thumbnailUrl, sourceId: i.sourceId });
+    const uri = customCovers[mangaCoverKey(i.sourceId, i.url)] ?? i.thumbnailUrl;
+    if (uri && !seenArt.has(uri)) {
+      seenArt.add(uri);
+      art.push({ uri, sourceId: i.sourceId });
     }
   }
   const cols = 3;
@@ -544,10 +901,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  headerTitle: {
+    flex: 1,
+    marginRight: 8,
+  },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+  },
+  sortButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dropTarget: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    borderWidth: 2,
+  },
+  dragOverlay: {
+    position: 'absolute',
+    zIndex: 30,
+  },
+  sortableItem: {
+    overflow: 'visible',
+  },
+  draggingItem: {
+    opacity: 0.25,
   },
   queuePill: {
     flexDirection: 'row',
