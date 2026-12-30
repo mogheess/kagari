@@ -19,6 +19,8 @@ import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 
 /**
  * A minimal in-app browser used to clear Cloudflare challenges manually.
@@ -38,6 +40,9 @@ class SourceWebViewActivity : Activity() {
 
     /** `cf_clearance` for [pageUrl] when the activity opened; null when there was none. */
     private var clearanceAtOpen: String? = null
+
+    /** Registered only while there are earlier pages; see [updateBackCallback]. */
+    private var backCallback: OnBackInvokedCallback? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,7 +79,7 @@ class SourceWebViewActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f)
         }
         val reload = barButton("Reload") { webView?.reload() }
-        val done = barButton("Done") { closeAndFlush() }
+        val done = barButton("Done") { finish() }
         bar.addView(title)
         bar.addView(reload)
         bar.addView(done)
@@ -98,7 +103,12 @@ class SourceWebViewActivity : Activity() {
         }
         // Default client keeps navigation (including the Cloudflare challenge
         // redirect chain) inside this WebView.
-        view.webViewClient = WebViewClient()
+        view.webViewClient = object : WebViewClient() {
+            override fun doUpdateVisitedHistory(v: WebView, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(v, url, isReload)
+                updateBackCallback()
+            }
+        }
 
         root.addView(bar)
         root.addView(progress)
@@ -168,12 +178,6 @@ class SourceWebViewActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    private fun closeAndFlush() {
-        CookieManager.getInstance().flush()
-        reportClearance()
-        finish()
-    }
-
     /**
      * Tells the caller whether the user came back with a new Cloudflare
      * clearance for the page's host — a cookie that wasn't there, or changed,
@@ -189,17 +193,44 @@ class SourceWebViewActivity : Activity() {
 
     override fun finish() {
         // Covers every way out (Done, back, the system closing the task).
+        CookieManager.getInstance().flush()
         reportClearance()
         super.finish()
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    private fun goBackOrClose() {
         val view = webView
-        if (view != null && view.canGoBack()) {
-            view.goBack()
-        } else {
-            closeAndFlush()
+        if (view != null && view.canGoBack()) view.goBack() else finish()
+    }
+
+    /** Android 15 and older; from 16 on, back only reaches [backCallback]. */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() = goBackOrClose()
+
+    /**
+     * Android 16 stopped calling [onBackPressed] for apps that target it, and
+     * its default is to close the activity. So this takes back over, but only
+     * while there are earlier pages: on the first one, the system closes the
+     * screen itself (through [finish]) and previews the screen behind.
+     *
+     * It goes by the page list, not `canGoBack()`: that skips pages a script
+     * added until the user touches the page, and nothing reports the change.
+     * [goBackOrClose] asks it when back is pressed.
+     */
+    private fun updateBackCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return
+        val hasEarlierPages = (webView?.copyBackForwardList()?.currentIndex ?: 0) > 0
+        val registered = backCallback
+        if (hasEarlierPages && registered == null) {
+            val callback = OnBackInvokedCallback { goBackOrClose() }
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                callback,
+            )
+            backCallback = callback
+        } else if (!hasEarlierPages && registered != null) {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(registered)
+            backCallback = null
         }
     }
 
