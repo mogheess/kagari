@@ -711,7 +711,10 @@ With no extensions installed you'll see empty states. Install a repo + extension
   against a `MockWebServer` (`mockwebserver3`). Today it covers the Cloudflare
   interceptor: interactive challenge fails fast, an issued clearance is retried
   with the cookie, a plain 403 isn't a challenge, a clean root stops the solve
-  early, stale site-wide Cloudflare cookies are cleared before a solve. Run:
+  early, stale site-wide Cloudflare cookies are cleared before a solve. It also
+  covers the "Open in WebView" screen: the toolbar and page sit between the
+  system bars, and tapping Done reports a new clearance. CI runs these on API 34,
+  so check edge-to-edge changes (Android 15+) on a newer emulator too. Run:
   ```sh
   cd android && ./gradlew :app:connectedDebugAndroidTest -PreactNativeArchitectures=arm64-v8a
   ```
