@@ -12,6 +12,7 @@
  */
 import type { ImageSourcePropType } from 'react-native';
 import type { ColorScheme, Palette } from './tokens';
+import type { CustomBackdrop, CustomBackdropId } from './customBackdrops';
 
 /** The palette fields a backdrop replaces; everything else stays the look's own. */
 export type BackdropColors = Pick<
@@ -19,7 +20,8 @@ export type BackdropColors = Pick<
   'bg' | 'surface' | 'elevated' | 'accent' | 'onAccent' | 'glass'
 >;
 
-export type BackdropId = 'none' | 'ink' | 'screentone' | 'neon' | 'sakura';
+export type BuiltInBackdropId = 'ink' | 'screentone' | 'neon' | 'sakura';
+export type BackdropId = 'none' | BuiltInBackdropId | CustomBackdropId;
 
 export interface Backdrop {
   id: Exclude<BackdropId, 'none'>;
@@ -28,7 +30,8 @@ export interface Backdrop {
   image: ImageSourcePropType;
   /** Small copy for the picker, so it doesn't decode four full images. */
   thumb: ImageSourcePropType;
-  colors: Record<ColorScheme, BackdropColors>;
+  /** Custom backdrops leave the user's own theme colours alone. */
+  colors?: Record<ColorScheme, BackdropColors>;
 }
 
 export const BACKDROPS: readonly Backdrop[] = [
@@ -138,7 +141,27 @@ export const BACKDROPS: readonly Backdrop[] = [
   },
 ];
 
-/** The backdrop for an id, or undefined for none and for ids no longer shipped. */
-export function backdropById(id: string | undefined): Backdrop | undefined {
-  return BACKDROPS.find(b => b.id === id);
+export function customBackdropToBackdrop(custom: CustomBackdrop): Backdrop {
+  return {
+    id: custom.id,
+    name: custom.name,
+    hint: 'Your own image',
+    image: { uri: custom.uri },
+    thumb: { uri: custom.uri },
+  };
+}
+
+/**
+ * The backdrop for an id, or undefined for none and for ids no longer present.
+ * Custom backdrops are passed in by the caller so they stay reactive.
+ */
+export function backdropById(
+  id: string | undefined,
+  customBackdrops: readonly CustomBackdrop[] = [],
+): Backdrop | undefined {
+  if (!id || id === 'none') return undefined;
+  const shipped = BACKDROPS.find(b => b.id === id);
+  if (shipped) return shipped;
+  const custom = customBackdrops.find(b => b.id === id);
+  return custom ? customBackdropToBackdrop(custom) : undefined;
 }

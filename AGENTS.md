@@ -315,7 +315,8 @@ newest value. Write through it rather than calling `setItem` on a store's key.
   `scanlatorFilters.ts` (hidden scan groups per title), `chapterSort.ts`
   (titles listed oldest first),
   `src/sources/` (`pinned`, `languageFilter`, `favoriteLanguages`, `sourceHealth`), `src/reader/readerSettings.ts`,
-  and the theme/appearance prefs in `ThemeProvider`. `src/engine/mangaCache.ts`
+  `src/theme/customThemes.ts`, `src/theme/customBackdrops.ts`, and the
+  theme/appearance prefs in `ThemeProvider`. `src/engine/mangaCache.ts`
   is a persisted LRU of recent details + chapter lists so revisits open instantly.
 - **Chapter links can change.** Downloads, read marks and History are stored by
   chapter link, and a source can give a whole title new ones at once. When a
@@ -510,20 +511,25 @@ When you add a new persisted store, follow the favorites pattern (in-memory stat
   without a restart.
 - **Downloads**: see *Downloads and storage* above. They show in the Library
   and on title pages; Profile → Download queue holds what's still to download.
-- **Theming** (`src/theme/`): two looks, **Ink** (default, neutral so cover art
-  leads) and **Paper** (warmer, higher contrast), each with dark and light
-  palettes, plus Pure black (dark only), Density (comfortable/compact) and
+- **Theming** (`src/theme/`): two built-in looks, **Ink** (default, neutral so
+  cover art leads) and **Paper** (warmer, higher contrast), each with dark and
+  light palettes, plus Pure black (dark only), Density (comfortable/compact) and
   Corners (soft/sharp). Mode defaults to dark. Chosen in `AppearanceScreen`
-  (Profile → Theme); there's deliberately no hue picker. **Backdrops**
-  (`theme/backdrops.ts`): original artwork (bundled WebPs; **Ink** by default,
-  None turns it off) drawn once
-  by `ScreenBackdrop` in TabsScreen as a fixed wallpaper behind every main tab,
-  under an even scrim of the background colour. Tab roots use
+  (Profile → Theme). Users can create **custom themes** (`customThemes.ts`,
+  edited in `ThemeEditorScreen`): they choose core colours (bg/surface/elevated/
+  text/accent/on-accent) per scheme and the store derives muted text, borders,
+  glass and other supporting layers. **Backdrops** (`theme/backdrops.ts`):
+  original artwork (bundled WebPs; **Ink** by default, None turns it off) drawn
+  once by `ScreenBackdrop` in TabsScreen as a fixed wallpaper behind every main
+  tab, under an even scrim of the background colour. Tab roots use
   `useScreenCanvas()` (transparent while a backdrop is on) instead of
-  `colors.bg`; a new main tab must do the same. Each backdrop also carries
-  curated colours (accent + tinted bg/surface/elevated/glass, dark and light)
-  that ThemeProvider lays over the look's palette, before pure black. Check
-  contrast when adding one: on-accent on accent ≥ 4.5, accent on bg ≈ 4.5+.
+  `colors.bg`; a new main tab must do the same. Built-in backdrops carry curated
+  colours (accent + tinted bg/surface/elevated/glass, dark and light) that
+  ThemeProvider lays over **built-in** looks (never custom themes), before pure
+  black. Users can also add local **custom backdrops** (`customBackdrops.ts`),
+  copied into app storage through `saveCustomCover`; they leave theme colours
+  alone. Check contrast when adding a built-in backdrop: on-accent on accent
+  ≥ 4.5, accent on bg ≈ 4.5+.
 - **Tier lists** (`tierLists.ts` + `TierListsScreen`): S–D rows of library
   titles, exported as an image (rendered natively) to save or share.
 - **Advanced** (`AdvancedScreen`, Profile → Advanced): **Clear cookies**
@@ -570,7 +576,8 @@ src/
                  changelog + whatsNew (one-time release-notes sheet), community
   reader/        readerSettings (modes, keep screen on), chapterWindow
                  (continuous reading)
-  theme/         tokens.ts, themes.ts (Ink / Paper), ThemeProvider
+  theme/         tokens.ts, themes.ts (Ink / Paper), customThemes, customBackdrops,
+                 backdrops, ThemeProvider
   home/          Configurable, persisted home-block model (HomeConfig + universal source)
   utils/         lang.ts (lang labels), sourceSelect.ts (default/sort), color.ts
   components/    Cover, RemoteImage (cover loader w/ native fallback), FeaturedHero,
@@ -583,7 +590,7 @@ src/
                  kept alive), TabNav, GlassTabBar, types
   screens/       Home, Library, Discover, Updates, Profile, MangaDetail, Reader,
                  CustomizeHome, Extensions, Categories, DownloadQueue, Appearance,
-                 Changelog, TierLists, Advanced
+                 ThemeEditor, Changelog, TierLists, Advanced
 android/app/src/main/java/
   eu/kanade/tachiyomi/   Vendored runtime: source/ (extension-lib 1.6 API),
                          network/ (interceptors, Cloudflare WebView solver),
@@ -612,6 +619,9 @@ patches/                       patch-package patches (react-native-screens)
   `src/theme/tokens.ts` and give it a value in every palette in `themes.ts`.
 - **TypeScript strict, no `any`.** Use the DTO types in `src/engine/types.ts`.
 - **Engine access only via `getEngine()`.** Don't import `nativeEngine` from UI.
+- **No NUL in strings sent to native.** The JS stores key things by
+  `sourceId\0url`, but the bridge cuts a string at the first NUL, so native only
+  sees the source id. Swap the separator before the call (`saveCustomCover`).
 - **DTO changes are two-sided.** Editing `types.ts` usually means editing
   `Dtos.kt` (and the mappers) to match. Keep field names identical.
 - **Persisted state goes through a store** in `src/store` / `src/library`, not
@@ -789,7 +799,8 @@ With no extensions installed you'll see empty states. Install a repo + extension
       offline chapter list from downloads
 - [x] Continuous reading across chapters in webtoon mode (5-chapter window)
 - [x] Storage location (SAF folder, Mihon's download layout)
-- [x] Theming: Ink / Paper looks, light/dark/system, pure black, density, corners
+- [x] Theming: Ink / Paper looks, custom themes, built-in + custom backdrops,
+      light/dark/system, pure black, density, corners
 - [x] On-device Cloudflare interceptor tests
 - [x] Kotlin 2.4 toolchain; stdlib, kotlinx and OkHttp at keiyoushi's versions
 - [x] Search filters (`FilterList` ⇄ `FilterDto`, `FilterSheet`)

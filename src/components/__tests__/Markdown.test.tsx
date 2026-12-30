@@ -41,6 +41,25 @@ describe('Markdown', () => {
     ).toHaveLength(1);
   });
 
+  test('keeps the blank lines between paragraphs, and only those', () => {
+    const text = 'Rank 1\n\nFirst paragraph.\nSame paragraph.\n\n\nCast:\n* Ann\n* Bo';
+    let renderer!: TestRenderer.ReactTestRenderer;
+    act(() => {
+      renderer = TestRenderer.create(<Markdown text={text} />);
+    });
+    const flatten = (
+      node: TestRenderer.ReactTestRendererNode | TestRenderer.ReactTestRendererNode[] | null,
+    ): string => {
+      if (node == null) return '';
+      if (typeof node === 'string') return node;
+      if (Array.isArray(node)) return node.map(flatten).join('');
+      return flatten(node.children);
+    };
+    expect(flatten(renderer.toJSON())).toBe(
+      'Rank 1\n\nFirst paragraph.\nSame paragraph.\n\nCast:\n\u2022\u00A0Ann\n\u2022\u00A0Bo',
+    );
+  });
+
   test('opens safe links and ignores unsafe ones', () => {
     const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
     let renderer!: TestRenderer.ReactTestRenderer;

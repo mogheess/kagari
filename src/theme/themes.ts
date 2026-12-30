@@ -1,15 +1,16 @@
 /**
- * Theme looks.
+ * Built-in theme looks.
  *
- * Two, not a swatch menu. What varies is the *quality* of the surface — neutral
- * vs warm, and the contrast curve — which is a real choice. Hue isn't: a row of
- * tinted chromes reads as generic, and it competes with the cover art the app
- * is built around.
+ * Ink and Paper differ in the *quality* of the surface — neutral vs warm, and
+ * the contrast curve — so the default choices stay cohesive and let cover art
+ * lead. User-created themes live in `customThemes.ts`; they expose core colours
+ * and derive the supporting layers so those remain readable.
  */
 import type { ColorScheme, Palette } from './tokens';
 import { palettes as inkPalettes } from './tokens';
 
-export type ThemeId = 'ink' | 'paper';
+export type BuiltInThemeId = 'ink' | 'paper';
+export type ThemeId = BuiltInThemeId | `custom:${string}`;
 
 export interface ThemePreset {
   id: ThemeId;
@@ -73,9 +74,9 @@ export const THEMES: ThemePreset[] = [
   },
 ];
 
-export const DEFAULT_THEME_ID: ThemeId = 'ink';
+export const DEFAULT_THEME_ID: BuiltInThemeId = 'ink';
 
-export function themeById(id: ThemeId): ThemePreset {
+export function themeById(id: string): ThemePreset {
   return THEMES.find(t => t.id === id) ?? THEMES[0];
 }
 

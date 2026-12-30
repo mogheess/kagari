@@ -23,6 +23,7 @@ export type RootStackParamList = {
     startAtEnd?: boolean;
   };
   Appearance: undefined;
+  ThemeEditor: { themeId?: string } | undefined;
   Languages: undefined;
   Changelog: undefined;
   Advanced: undefined;

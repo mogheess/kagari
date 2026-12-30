@@ -21,7 +21,7 @@ import { useExtensionUpdates, checkExtensionUpdates } from '../sources/extension
 import { getEngine } from '../engine';
 import { APP_VERSION } from '../app/version';
 import { DISCORD_INVITE_URL, hasCommunityLinks } from '../app/community';
-import { themeById } from '../theme/themes';
+import { resolveThemePreset, useCustomThemes } from '../theme/customThemes';
 import { pickAndImportMihonBackup } from '../library/mihonImport';
 import { exportMihonBackup } from '../library/mihonExport';
 import {
@@ -57,6 +57,7 @@ export function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<Nav>();
   const { appearance } = useAppearance();
+  const customThemes = useCustomThemes();
   const appUpdate = useAppUpdate();
   const extUpdates = useExtensionUpdates();
   const queue = useQueueCounts();
@@ -85,7 +86,7 @@ export function ProfileScreen() {
         <Row
           icon="sun"
           label="Theme"
-          hint={themeById(appearance.themeId).name}
+          hint={resolveThemePreset(appearance.themeId, customThemes).name}
           onPress={() => navigation.navigate('Appearance')}
         />
 
